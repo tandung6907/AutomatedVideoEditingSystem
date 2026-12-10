@@ -1,0 +1,14 @@
+# Lightweight dependencies for Web Dashboard + Auth (JWT/bcrypt) + PostgreSQL (Neon) + RBAC
+# Used for free cloud deploy (e.g. Render.com) without heavy AI/ML binaries (torch/opencv/whisper)
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+python-dotenv>=1.0.1
+python-multipart>=0.0.12
+PyYAML>=6.0.2
+SQLAlchemy>=2.0.0
+psycopg[binary]>=3.2.0
+bcrypt>=4.0.0
+PyJWT>=2.8.0
+email-validator>=2.0.0

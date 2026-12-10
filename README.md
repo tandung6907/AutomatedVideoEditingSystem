@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # AI-Powered Automated Video Editing System (`video_ai_editor`)
 
 Hệ thống tự động hóa dựng video chuyên nghiệp bằng **Python 3.11+**, **FFmpeg**, **OpenCV**, **Whisper**, **FastAPI** và tích hợp **Claude Code / Claude API (MCP)** với cơ chế **One-Time Style Learning** và **tự động lưu video đầu ra về thư mục định sẵn trên máy tính**.
@@ -67,6 +66,3 @@ pytest tests/test_fe_be_connection.py -v
 1. Trên Web Dashboard, nhập đường dẫn thư mục trên máy tính bạn muốn tự động nhận video hoàn chỉnh (ví dụ: `D:\Videos\AI_Edited` hoặc `/Users/you/Movies/AI_Edited`).
 2. Nhấn **Lưu đường dẫn** — Backend sẽ kiểm tra quyền ghi, tạo thư mục nếu chưa có và lưu cấu hình vào `config/runtime_config.json`.
 3. Nhấn **Test lưu file vào máy** để xác nhận Python Backend ghi file thành công trực tiếp vào thư mục đích.
-=======
-# AutomatedVideoEditingSystem
->>>>>>> 8a499b8a26b14184e1ef510839b97ee1388408da

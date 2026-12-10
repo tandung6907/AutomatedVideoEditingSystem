@@ -35,9 +35,32 @@ class Settings(BaseSettings):
     api_port: int = Field(default=8000, alias="API_PORT")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
+    # Database, JWT & RBAC Auth
+    database_url: str = Field(default="", alias="DATABASE_URL")
+    jwt_secret_key: str = Field(
+        default="video-ai-editor-dev-jwt-secret-change-in-production-2026",
+        alias="JWT_SECRET_KEY",
+    )
+    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_expire_minutes: int = Field(default=120, alias="JWT_EXPIRE_MINUTES")
+    default_admin_username: str = Field(default="admin", alias="DEFAULT_ADMIN_USERNAME")
+    default_admin_email: str = Field(default="admin@local.dev", alias="DEFAULT_ADMIN_EMAIL")
+    default_admin_password: str = Field(default="Admin@123", alias="DEFAULT_ADMIN_PASSWORD")
+
     @property
     def base_dir(self) -> Path:
         return BASE_DIR
+
+    @property
+    def data_dir(self) -> Path:
+        return BASE_DIR / "data"
+
+    @property
+    def resolved_database_url(self) -> str:
+        """Return configured DATABASE_URL or default local SQLite path."""
+        if self.database_url.strip():
+            return self.database_url.strip()
+        return f"sqlite:///{(self.data_dir / 'app.db').as_posix()}"
 
     @property
     def profiles_dir(self) -> Path:

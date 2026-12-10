@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 
 class VisualStyle(BaseModel):
@@ -206,3 +206,91 @@ class HealthResponse(BaseModel):
     workspace_dir: str
     auto_export_dir: str
     profiles_count: int
+    database_backend: str = "sqlite"
+
+
+class CreateProfileRequest(BaseModel):
+    """Request to create a new reusable 5-file Editing Profile."""
+
+    profile_name: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    display_name: str = Field(min_length=2, max_length=120)
+    default_aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
+    description: str = ""
+    base_profile: str = "sample_viral_tiktok"
+
+
+class RegisterRequest(BaseModel):
+    """User registration payload (default role is always 'viewer')."""
+
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=6, max_length=72)
+
+
+class LoginRequest(BaseModel):
+    """Login payload accepting username or email."""
+
+    identifier: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=1, max_length=72)
+
+
+class UserPublic(BaseModel):
+    """Safe user representation exposed to clients (never contains password_hash)."""
+
+    id: int
+    username: str
+    email: str
+    full_name: str
+    role: Literal["viewer", "editor", "admin"]
+    is_active: bool
+    permissions: list[str] = Field(default_factory=list)
+    created_at: datetime
+    last_login_at: datetime | None = None
+
+
+class AuthTokenResponse(BaseModel):
+    """JWT access token response paired with the authenticated user."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserPublic
+
+
+class UpdateUserRoleRequest(BaseModel):
+    """Admin request to update a user's RBAC role."""
+
+    role: Literal["viewer", "editor", "admin"]
+
+
+class UpdateUserStatusRequest(BaseModel):
+    """Admin request to activate or deactivate a user account."""
+
+    is_active: bool
+
+
+class EditingVideoCreateRequest(BaseModel):
+    """Request to register a video in the rolling 5-item editing queue."""
+
+    title: str = Field(min_length=1, max_length=160)
+    source_path: str = Field(min_length=1, max_length=500)
+    profile_name: str = Field(default="sample_viral_tiktok", min_length=1, max_length=64)
+    aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
+    status: Literal["queued", "analyzing", "editing", "rendering", "paused", "failed"] = "editing"
+    progress_percent: int = Field(default=0, ge=0, le=100)
+    notes: str = ""
+
+
+class ExportedVideoCreateRequest(BaseModel):
+    """Request to record a finished video in the rolling 5-item export history."""
+
+    title: str = Field(min_length=1, max_length=160)
+    output_path: str = Field(min_length=1, max_length=500)
+    filename: str = Field(default="", max_length=255)
+    profile_name: str = Field(default="sample_viral_tiktok", min_length=1, max_length=64)
+    aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
+    size_bytes: int = Field(default=0, ge=0)
+    duration_sec: float = Field(default=0.0, ge=0.0)
+    qc_passed: bool = True
+    qc_score: float = Field(default=100.0, ge=0.0, le=100.0)

@@ -3,169 +3,537 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Video Editing Automation — FE &amp; BE Control Center</title>
+  <title>AI Video Editing Automation — Đăng ký &amp; Bảng điều khiển</title>
   <link rel="stylesheet" href="/static/styles.css" onerror="this.onerror=null;this.href='./styles.css';" />
+  <!--__PY_BOOTSTRAP__-->
 </head>
 <body>
   <div class="app-shell">
+    <!-- Topbar -->
     <header class="topbar">
       <div class="brand">
         <span class="brand-badge">AI VIDEO STUDIO</span>
         <div>
           <h1>AI Video Editing Automation</h1>
-          <p class="subtitle">Python + FFmpeg + Claude Code • Bảng điều khiển kết nối Frontend &amp; Backend</p>
+          <p class="subtitle">Python FastAPI + SQLite + JWT &amp; Phân quyền RBAC</p>
         </div>
       </div>
 
-      <div class="connection-pill" id="connection-pill" data-state="checking">
-        <span class="dot"></span>
-        <span id="connection-text">Đang kiểm tra kết nối BE...</span>
-        <span class="latency" id="latency-badge">-- ms</span>
+      <div class="topbar-actions">
+        <a id="btn-open-docs" class="btn btn-secondary btn-sm" href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener">API Docs</a>
+        <div class="connection-pill" id="connection-pill" data-state="checking">
+          <span class="dot"></span>
+          <span id="connection-text">Đang kết nối Python BE...</span>
+          <span class="mode-chip" id="mode-chip">--</span>
+          <span class="latency" id="latency-badge">-- ms</span>
+        </div>
+        <div id="user-header-chip" class="user-chip hidden">
+          <span id="user-avatar" class="avatar-circle">U</span>
+          <div class="user-chip-meta">
+            <strong id="user-display-name">--</strong>
+            <span id="user-role-badge" class="role-badge viewer">viewer</span>
+          </div>
+          <button id="btn-logout" class="btn btn-secondary btn-sm" type="button">Đăng xuất</button>
+        </div>
       </div>
     </header>
 
-    <main class="grid-layout">
-      <!-- Card 1: Live FE <-> BE Status -->
-      <section class="card card-wide">
-        <div class="card-header">
+    <!-- Connection / Standalone Banner -->
+    <div id="mode-banner" class="mode-banner hidden" role="status">
+      <div id="mode-banner-text"></div>
+      <div class="mode-banner-actions">
+        <a id="btn-open-server" class="btn btn-primary btn-sm" href="http://127.0.0.1:8000/" target="_self">Mở qua FastAPI</a>
+        <button id="btn-retry-discover" class="btn btn-secondary btn-sm" type="button">Dò lại Backend</button>
+      </div>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- AUTH VIEW (Starts on Register by default)                        -->
+    <!-- ================================================================ -->
+    <section id="auth-view" class="auth-layout">
+      <div class="auth-intro card">
+        <span class="pill-tag">Khởi đầu nhanh • Bảo mật JWT + Bcrypt</span>
+        <h2>Chào mừng đến với Video AI Studio</h2>
+        <p class="card-desc">
+          Tài khoản được lưu trong cơ sở dữ liệu SQLite, mật khẩu băm an toàn bằng <code>bcrypt</code> và cấp quyền tự động theo vai trò <strong>RBAC</strong>.
+        </p>
+
+        <div class="roles-guide">
+          <h3>Phân quyền 3 cấp độ trong hệ thống</h3>
+          <div class="role-guide-item">
+            <span class="role-badge viewer">Viewer</span>
+            <div>
+              <strong>Mặc định khi tự đăng ký</strong>
+              <p>Xem Dashboard, xem danh sách Profile/file và kiểm thử Ping kết nối.</p>
+            </div>
+          </div>
+          <div class="role-guide-item">
+            <span class="role-badge editor">Editor</span>
+            <div>
+              <strong>Biên tập viên (do Admin cấp)</strong>
+              <p>Thêm quyền tạo mới Editing Profile (5 file JSON) và test ghi file Auto-Export.</p>
+            </div>
+          </div>
+          <div class="role-guide-item">
+            <span class="role-badge admin">Admin</span>
+            <div>
+              <strong>Quản trị viên hệ thống</strong>
+              <p>Toàn quyền cấu hình thư mục Auto-Export, phân quyền vai trò, khóa/mở tài khoản &amp; xem Audit Logs.</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="quick-demo-box" class="quick-demo-box">
           <div>
-            <h2>1. Trạng thái kết nối Frontend ↔ Backend (JS ↔ Python FastAPI)</h2>
-            <p class="card-desc">Kiểm tra kết nối trực tiếp tới Python Backend và xem thông tin môi trường thực thi.</p>
+            <strong>Muốn kiểm thử ngay với quyền Admin?</strong>
+            <p class="muted">Tài khoản seed mặc định: <code>admin</code> / <code>Admin@123</code></p>
           </div>
-          <button id="btn-refresh-health" class="btn btn-primary" type="button">Kiểm tra lại kết nối</button>
+          <button id="btn-fill-admin" class="btn btn-secondary btn-sm" type="button">Điền nhanh tài khoản Admin mẫu</button>
+        </div>
+      </div>
+
+      <div class="auth-card card">
+        <div class="auth-tabs" role="tablist">
+          <button id="tab-btn-register" class="auth-tab-btn active" type="button" data-auth-tab="register">Đăng ký</button>
+          <button id="tab-btn-login" class="auth-tab-btn" type="button" data-auth-tab="login">Đăng nhập</button>
         </div>
 
-        <div class="api-url-row">
-          <label for="api-base-url">Backend API Base URL:</label>
-          <input id="api-base-url" type="text" placeholder="http://127.0.0.1:8000" />
-          <button id="btn-apply-url" class="btn btn-secondary" type="button">Áp dụng URL</button>
-        </div>
+        <!-- Register Form (Default) -->
+        <form id="register-form" class="auth-form">
+          <div class="form-header">
+            <h3>Tạo tài khoản mới</h3>
+            <p class="card-desc">Tài khoản đăng ký mới sẽ được gán quyền <strong>Viewer</strong> để đảm bảo an toàn.</p>
+          </div>
 
-        <div class="metrics-grid">
-          <div class="metric-box">
-            <span class="metric-label">Trạng thái Server</span>
-            <strong class="metric-value" id="meta-status">Đang kết nối...</strong>
+          <div class="field-group">
+            <label for="reg-username">Tên đăng nhập</label>
+            <input id="reg-username" type="text" placeholder="vd: nguyen_van_a" minlength="3" maxlength="50" pattern="[a-zA-Z0-9_.-]{3,50}" required />
           </div>
-          <div class="metric-box">
-            <span class="metric-label">Python Version</span>
-            <strong class="metric-value" id="meta-python">--</strong>
-          </div>
-          <div class="metric-box">
-            <span class="metric-label">Hệ điều hành</span>
-            <strong class="metric-value" id="meta-platform">--</strong>
-          </div>
-          <div class="metric-box">
-            <span class="metric-label">Editing Profiles</span>
-            <strong class="metric-value" id="meta-profiles-count">0</strong>
-          </div>
-        </div>
 
-        <div class="info-banner" id="workspace-banner">
-          <span>Workspace:</span> <code id="meta-workspace">--</code>
-          <span class="sep">|</span>
-          <span>Server Time (UTC):</span> <code id="meta-server-time">--</code>
-        </div>
-      </section>
-
-      <!-- Card 2: Bidirectional Ping Test -->
-      <section class="card">
-        <div class="card-header">
-          <div>
-            <h2>2. Kiểm thử gửi nhận dữ liệu JS ↔ Python</h2>
-            <p class="card-desc">Gửi POST JSON từ trình duyệt tới <code>/api/ping</code> và nhận phản hồi từ Python.</p>
+          <div class="field-group">
+            <label for="reg-email">Email</label>
+            <input id="reg-email" type="email" placeholder="vd: user@example.com" required />
           </div>
-        </div>
 
-        <form id="ping-form" class="stack-form">
-          <label for="ping-message">Thông điệp gửi tới Python Backend:</label>
-          <div class="input-action-row">
-            <input
-              id="ping-message"
-              type="text"
-              value="Xin chào Python Backend! Sẵn sàng dựng video."
-              required
-            />
-            <button class="btn btn-primary" type="submit">Gửi tới BE</button>
+          <div class="field-group">
+            <label for="reg-fullname">Họ và tên</label>
+            <input id="reg-fullname" type="text" placeholder="vd: Nguyễn Văn A" minlength="2" maxlength="120" required />
           </div>
+
+          <div class="field-group">
+            <label for="reg-password">Mật khẩu (tối thiểu 6 ký tự)</label>
+            <input id="reg-password" type="password" placeholder="Nhập mật khẩu..." minlength="6" maxlength="72" required />
+          </div>
+
+          <button class="btn btn-primary btn-full" type="submit">Đăng ký &amp; Vào hệ thống</button>
         </form>
 
-        <div class="terminal-box">
-          <div class="terminal-title">Phản hồi JSON từ Python Backend</div>
-          <pre id="ping-output">Chưa có request nào được gửi...</pre>
-        </div>
-      </section>
-
-      <!-- Card 3: Local Auto-Export Directory Config -->
-      <section class="card">
-        <div class="card-header">
-          <div>
-            <h2>3. Tự động lưu video đầu ra về thư mục trên máy tính</h2>
-            <p class="card-desc">Video render xong sẽ được ghi atomic trực tiếp vào thư mục đích bên dưới.</p>
+        <!-- Login Form -->
+        <form id="login-form" class="auth-form hidden">
+          <div class="form-header">
+            <h3>Đăng nhập tài khoản</h3>
+            <p class="card-desc">Nhập tên đăng nhập hoặc email đã đăng ký để nhận JWT phiên làm việc.</p>
           </div>
-        </div>
 
-        <form id="export-dir-form" class="stack-form">
-          <label for="export-dir-input">Đường dẫn thư mục trên máy tính:</label>
-          <div class="input-action-row">
-            <input
-              id="export-dir-input"
-              type="text"
-              placeholder="Ví dụ: D:\Videos\AI_Edited hoặc C:\Users\Admin\Videos\AI_Edited"
-              required
-            />
-            <button class="btn btn-primary" type="submit">Lưu đường dẫn</button>
+          <div class="field-group">
+            <label for="login-identifier">Tên đăng nhập hoặc Email</label>
+            <input id="login-identifier" type="text" placeholder="admin hoặc email@example.com" required />
           </div>
+
+          <div class="field-group">
+            <label for="login-password">Mật khẩu</label>
+            <input id="login-password" type="password" placeholder="Nhập mật khẩu..." required />
+          </div>
+
+          <button class="btn btn-primary btn-full" type="submit">Đăng nhập</button>
         </form>
 
-        <div class="export-status-row">
-          <span class="badge" id="export-exists-badge">Tồn tại: --</span>
-          <span class="badge" id="export-writable-badge">Quyền ghi: --</span>
-          <span class="badge" id="export-source-badge">Nguồn: --</span>
-          <button id="btn-test-export" class="btn btn-accent" type="button">Test lưu file vào máy</button>
-        </div>
+        <div id="auth-feedback" class="feedback-box hidden" role="alert"></div>
+      </div>
+    </section>
 
-        <div class="terminal-box">
-          <div class="terminal-title">Nhật ký cấu hình &amp; ghi file Auto-Export</div>
-          <pre id="export-log">Đang tải cấu hình thư mục xuất file...</pre>
-        </div>
-      </section>
-
-      <!-- Card 4: Saved Editing Profiles -->
-      <section class="card">
-        <div class="card-header">
-          <div>
-            <h2>4. Editing Profiles đã lưu (One-Time Learning)</h2>
-            <p class="card-desc">Tải trực tiếp từ <code>profiles/</code> mà không cần phân tích lại video mẫu.</p>
+    <!-- ================================================================ -->
+    <!-- DASHBOARD VIEW (Visible after valid JWT login)                   -->
+    <!-- ================================================================ -->
+    <main id="dashboard-view" class="dashboard-wrap hidden">
+      <!-- Navigation Tabs + Permission Strip -->
+      <section class="nav-and-perms card">
+        <div class="dash-nav-row">
+          <div class="dash-tabs" role="tablist">
+            <button class="dash-tab-btn active" type="button" data-dash-tab="overview">Tổng quan</button>
+            <button class="dash-tab-btn" type="button" data-dash-tab="files">File &amp; Xuất video</button>
+            <button class="dash-tab-btn" type="button" data-dash-tab="profiles">Editing Profiles</button>
+            <button class="dash-tab-btn" type="button" data-dash-tab="admin">Quản trị &amp; Phân quyền</button>
           </div>
-          <button id="btn-reload-profiles" class="btn btn-secondary" type="button">Tải lại</button>
-        </div>
-
-        <div id="profiles-list" class="profiles-list">
-          <p class="muted">Đang nạp danh sách profile...</p>
-        </div>
-
-        <div class="terminal-box">
-          <div class="terminal-title">Chi tiết quy tắc Profile đang chọn</div>
-          <pre id="profile-detail-output">Nhấn vào một profile để xem 5 bộ quy tắc JSON...</pre>
-        </div>
-      </section>
-
-      <!-- Card 5: Modular Architecture Status -->
-      <section class="card">
-        <div class="card-header">
-          <div>
-            <h2>5. Trạng thái Kiến trúc Modules &amp; MCP Tools</h2>
-            <p class="card-desc">Đồng bộ trực tiếp từ Backend về cấu trúc thư mục và tiến độ các Phase.</p>
+          <div class="nav-right-tools">
+            <label class="toggle-label">
+              <input id="chk-auto-sync" type="checkbox" checked />
+              <span>Auto-sync 5s</span>
+            </label>
+            <button id="btn-refresh-all" class="btn btn-secondary btn-sm" type="button">Làm mới dữ liệu</button>
           </div>
         </div>
 
-        <div id="modules-list" class="modules-list">
-          <p class="muted">Đang kiểm tra kiến trúc hệ thống...</p>
+        <div class="perms-strip">
+          <span class="perms-strip-title">Quyền hạn tài khoản hiện tại:</span>
+          <div id="user-permissions-list" class="perms-badges"></div>
+        </div>
+      </section>
+
+      <!-- TAB 1: OVERVIEW -->
+      <section id="tab-panel-overview" class="tab-panel grid-layout">
+        <div class="card card-wide">
+          <div class="card-header">
+            <div>
+              <h2>1. Telemetry Python Backend (Live)</h2>
+              <p class="card-desc">Thông số tiến trình Python, FFmpeg, Claude API và cấu hình địa chỉ kết nối.</p>
+            </div>
+            <button id="btn-refresh-health" class="btn btn-primary btn-sm" type="button">Kiểm tra ngay</button>
+          </div>
+
+          <div class="api-url-row">
+            <label for="api-base-url">Backend API URL:</label>
+            <input id="api-base-url" type="text" placeholder="http://127.0.0.1:8000" />
+            <button id="btn-apply-url" class="btn btn-secondary btn-sm" type="button">Áp dụng</button>
+            <button id="btn-reset-url" class="btn btn-secondary btn-sm" type="button">Mặc định</button>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="metric-box">
+              <span class="metric-label">Trạng thái Server</span>
+              <strong class="metric-value" id="meta-status">--</strong>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Python &amp; PID</span>
+              <strong class="metric-value" id="meta-python">--</strong>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Hệ điều hành</span>
+              <strong class="metric-value" id="meta-platform">--</strong>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Editing Profiles</span>
+              <strong class="metric-value" id="meta-profiles-count">0</strong>
+            </div>
+          </div>
+
+          <div class="badges-row">
+            <span class="badge" id="badge-ffmpeg">FFmpeg: --</span>
+            <span class="badge" id="badge-ffprobe">FFprobe: --</span>
+            <span class="badge" id="badge-claude">Claude API: --</span>
+            <span class="badge" id="badge-bootstrap">Chế độ nạp: --</span>
+          </div>
+
+          <div class="info-banner">
+            <span>Workspace:</span> <code id="meta-workspace">--</code>
+            <span class="sep">|</span>
+            <span>Server Time (UTC):</span> <code id="meta-server-time">--</code>
+          </div>
         </div>
 
-        <div class="mcp-box">
-          <div class="terminal-title">MCP Tools sẵn sàng đăng ký cho Claude Code</div>
-          <div id="mcp-tools-tags" class="tags-wrap"></div>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>2. Kiểm thử Ping JS ↔ Python</h2>
+              <p class="card-desc">Gửi POST JSON có đính kèm JWT tới <code>/api/ping</code>.</p>
+            </div>
+          </div>
+          <form id="ping-form" class="stack-form">
+            <label for="ping-message">Thông điệp gửi tới Python Backend:</label>
+            <div class="input-action-row">
+              <input id="ping-message" type="text" value="Xin chào Python Backend!" required />
+              <button class="btn btn-primary btn-sm" type="submit">Gửi Ping</button>
+            </div>
+          </form>
+          <div class="terminal-box">
+            <div class="terminal-title">Phản hồi từ Python Backend</div>
+            <pre id="ping-output">Chưa có request nào được gửi...</pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>3. Nhật ký Request Live</h2>
+              <p class="card-desc">Theo dõi trạng thái HTTP (200/401/403) và độ trễ giữa trình duyệt &amp; Python.</p>
+            </div>
+            <button id="btn-clear-log" class="btn btn-secondary btn-sm" type="button">Xóa log</button>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-title">Các request gần nhất</div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Giờ</th>
+                    <th>Method</th>
+                    <th>Endpoint</th>
+                    <th>Trạng thái</th>
+                    <th>Độ trễ</th>
+                  </tr>
+                </thead>
+                <tbody id="request-log-body">
+                  <tr><td colspan="5" class="muted">Chưa có request nào...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-wide">
+          <div class="card-header">
+            <div>
+              <h2>4. Kiến trúc Modules &amp; MCP Tools</h2>
+              <p class="card-desc">Đồng bộ trạng thái các module lõi và danh sách MCP tools sẵn sàng.</p>
+            </div>
+          </div>
+          <div class="arch-split">
+            <div id="modules-list" class="modules-list">
+              <p class="muted">Đang tải thông tin kiến trúc...</p>
+            </div>
+            <div class="terminal-box">
+              <div class="terminal-title">MCP Tools cho Claude Code</div>
+              <div id="mcp-tools-tags" class="tags-wrap"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: FILES & AUTO-EXPORT -->
+      <section id="tab-panel-files" class="tab-panel grid-layout hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Trình duyệt File thực tế từ Python</h2>
+              <p class="card-desc">Đọc danh sách file trong <code>input/</code>, <code>output/</code> và thư mục <code>Auto-Export</code>.</p>
+            </div>
+            <button id="btn-scan-files" class="btn btn-secondary btn-sm" type="button">Quét lại ổ cứng</button>
+          </div>
+
+          <div class="tab-bar">
+            <button class="sub-tab-btn active" type="button" data-file-tab="input">input/ (<span id="count-input">0</span>)</button>
+            <button class="sub-tab-btn" type="button" data-file-tab="output">output/ (<span id="count-output">0</span>)</button>
+            <button class="sub-tab-btn" type="button" data-file-tab="export">Auto-Export (<span id="count-export">0</span>)</button>
+          </div>
+
+          <div class="info-banner">
+            <span>Thư mục:</span> <code id="active-files-dir">--</code>
+          </div>
+
+          <div id="workspace-files-list" class="files-list">
+            <p class="muted">Đang tải danh sách file...</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Cấu hình Auto-Export về máy tính</h2>
+              <p class="card-desc">Đổi đường dẫn cần quyền <strong>Admin</strong>; test lưu file cần quyền <strong>Editor</strong> hoặc <strong>Admin</strong>.</p>
+            </div>
+          </div>
+
+          <div id="export-config-lock-note" class="lock-notice hidden">
+            🔒 Tài khoản hiện tại không có quyền <strong>Admin</strong> để đổi đường dẫn Auto-Export hệ thống.
+          </div>
+
+          <form id="export-dir-form" class="stack-form">
+            <label for="export-dir-input">Đường dẫn thư mục xuất video:</label>
+            <div class="input-action-row">
+              <input id="export-dir-input" type="text" placeholder="Ví dụ: D:\Videos\AI_Edited" required />
+              <button id="btn-save-export-dir" class="btn btn-primary btn-sm" type="submit">Lưu đường dẫn</button>
+            </div>
+          </form>
+
+          <div class="badges-row">
+            <span class="badge" id="export-exists-badge">Tồn tại: --</span>
+            <span class="badge" id="export-writable-badge">Quyền ghi: --</span>
+            <span class="badge" id="export-source-badge">Nguồn: --</span>
+          </div>
+
+          <div class="action-with-note">
+            <button id="btn-test-export" class="btn btn-accent btn-sm" type="button">Test lưu file vào máy</button>
+            <span id="export-test-lock-note" class="muted hidden">🔒 Cần quyền Editor hoặc Admin</span>
+          </div>
+
+          <div class="terminal-box">
+            <div class="terminal-title">Nhật ký Auto-Export</div>
+            <pre id="export-log">Đang tải cấu hình thư mục xuất file...</pre>
+          </div>
+        </div>
+
+        <div class="card card-wide">
+          <div class="card-header">
+            <div>
+              <h2>Lịch sử Video lưu trong Database (Tối đa 5 video / loại — tự đẩy cũ nhất)</h2>
+              <p class="card-desc">Dữ liệu lưu trực tiếp trong bảng <code>editing_videos</code> và <code>exported_videos</code>; khi vượt quá 5 bản ghi, hệ thống tự đẩy bản ghi cũ nhất.</p>
+            </div>
+            <button id="btn-reload-video-history" class="btn btn-secondary btn-sm" type="button">Làm mới từ DB</button>
+          </div>
+
+          <div class="tab-bar">
+            <button class="sub-tab-btn active" type="button" data-video-tab="editing">Đang chỉnh sửa (<span id="count-db-editing">0</span>/5)</button>
+            <button class="sub-tab-btn" type="button" data-video-tab="exported">Đã xuất (<span id="count-db-exported">0</span>/5)</button>
+          </div>
+
+          <div id="video-history-lock-note" class="lock-notice hidden">
+            🔒 Tài khoản <strong>Viewer</strong> chỉ được xem. Cần quyền <strong>Editor</strong> hoặc <strong>Admin</strong> để thêm bản ghi video vào DB.
+          </div>
+
+          <form id="video-history-form" class="create-profile-box">
+            <div class="create-profile-title">Thêm nhanh video vào danh sách đang xem (thử vượt quá 5 để xem tự đẩy video cũ)</div>
+            <div class="create-profile-grid">
+              <input id="video-hist-title" type="text" placeholder="Tên video (vd: Clip Review #1)" required />
+              <input id="video-hist-path" type="text" placeholder="Đường dẫn (vd: input/clip1.mp4)" required />
+              <select id="video-hist-ratio" aria-label="Tỷ lệ khung hình video">
+                <option value="9:16">9:16 (Dọc)</option>
+                <option value="16:9">16:9 (Ngang)</option>
+                <option value="1:1">1:1 (Vuông)</option>
+              </select>
+              <button id="btn-add-video-hist" class="btn btn-primary btn-sm" type="submit">Lưu vào DB</button>
+            </div>
+            <div id="video-hist-status" class="muted"></div>
+          </form>
+
+          <div id="video-history-list" class="files-list">
+            <p class="muted">Đang tải lịch sử video từ Database...</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: EDITING PROFILES -->
+      <section id="tab-panel-profiles" class="tab-panel grid-layout hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Danh sách Editing Profiles</h2>
+              <p class="card-desc">Nạp trực tiếp bộ 5 file JSON từ thư mục <code>profiles/</code>.</p>
+            </div>
+            <button id="btn-reload-profiles" class="btn btn-secondary btn-sm" type="button">Tải lại</button>
+          </div>
+
+          <div id="profiles-list" class="profiles-list">
+            <p class="muted">Đang nạp danh sách profile...</p>
+          </div>
+
+          <div id="profile-create-lock-note" class="lock-notice hidden">
+            🔒 Tài khoản <strong>Viewer</strong> chỉ được xem. Cần quyền <strong>Editor</strong> hoặc <strong>Admin</strong> để tạo Profile mới.
+          </div>
+
+          <form id="create-profile-form" class="create-profile-box">
+            <div class="create-profile-title">Tạo nhanh Profile mới</div>
+            <div class="create-profile-grid">
+              <input id="new-profile-name" type="text" placeholder="Tên mã (vd: tiktok_vlog)" pattern="[a-zA-Z0-9_-]{2,64}" required />
+              <input id="new-profile-display" type="text" placeholder="Tên hiển thị (vd: TikTok Vlog)" required />
+              <select id="new-profile-ratio" aria-label="Tỷ lệ khung hình mặc định">
+                <option value="9:16">9:16 (Dọc)</option>
+                <option value="16:9">16:9 (Ngang)</option>
+                <option value="1:1">1:1 (Vuông)</option>
+              </select>
+              <button id="btn-create-profile" class="btn btn-primary btn-sm" type="submit">Tạo Profile</button>
+            </div>
+            <div id="create-profile-status" class="muted"></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Chi tiết 5 file quy tắc JSON</h2>
+              <p class="card-desc">Chọn một Profile bên trái để xem thông số phụ đề, màu sắc, chuyển cảnh &amp; âm thanh.</p>
+            </div>
+          </div>
+          <div class="terminal-box terminal-tall">
+            <div class="terminal-title">Nội dung Profile đang chọn</div>
+            <pre id="profile-detail-output">Nhấn vào một profile để xem chi tiết...</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: ADMIN & RBAC -->
+      <section id="tab-panel-admin" class="tab-panel grid-layout hidden">
+        <!-- Restricted Card for Non-Admin -->
+        <div id="admin-restricted-card" class="card card-wide hidden">
+          <div class="card-header">
+            <div>
+              <h2>🔒 Khu vực giới hạn quyền (Chỉ dành cho Admin)</h2>
+              <p class="card-desc">
+                Bạn đang đăng nhập với vai trò <strong id="restricted-role-name">--</strong> nên không được phép xem danh sách tài khoản, phân quyền hoặc mở khóa user.
+              </p>
+            </div>
+          </div>
+          <p class="muted">
+            Mọi yêu cầu tới các API quản trị đều được Python Backend kiểm tra chữ ký JWT và vai trò từ SQLite trước khi xử lý. Bạn có thể bấm nút bên dưới để kiểm chứng Backend chặn quyền (HTTP 403).
+          </p>
+          <div class="input-action-row">
+            <button id="btn-test-forbidden" class="btn btn-secondary btn-sm" type="button">Kiểm tra chặn quyền (403)</button>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-title">Phản hồi kiểm tra quyền từ Backend</div>
+            <pre id="forbidden-test-output">Nhấn nút để kiểm chứng HTTP 403 Forbidden từ Python Backend...</pre>
+          </div>
+        </div>
+
+        <!-- Admin Console -->
+        <div id="admin-users-card" class="card card-wide hidden">
+          <div class="card-header">
+            <div>
+              <h2>Quản lý Tài khoản &amp; Phân quyền RBAC</h2>
+              <p class="card-desc">Cấp quyền Viewer / Editor / Admin hoặc khóa/mở tài khoản trực tiếp trong SQLite.</p>
+            </div>
+            <button id="btn-reload-admin" class="btn btn-secondary btn-sm" type="button">Tải lại danh sách</button>
+          </div>
+
+          <div class="badges-row" id="admin-stats-badges"></div>
+          <div id="admin-action-feedback" class="feedback-box hidden"></div>
+
+          <div class="terminal-box">
+            <div class="terminal-title">Danh sách người dùng trong Database</div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Username</th>
+                    <th>Họ tên &amp; Email</th>
+                    <th>Vai trò (RBAC)</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-users-body">
+                  <tr><td colspan="6" class="muted">Đang tải danh sách người dùng...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="admin-logs-card" class="card card-wide hidden">
+          <div class="card-header">
+            <div>
+              <h2>Nhật ký Hoạt động Hệ thống (Audit Logs)</h2>
+              <p class="card-desc">50 thao tác đăng ký, đăng nhập, phân quyền và cấu hình gần nhất từ SQLite.</p>
+            </div>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-title">Audit Logs (SQLite)</div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Thời gian (UTC)</th>
+                    <th>User</th>
+                    <th>Hành động</th>
+                    <th>Chi tiết</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-audit-body">
+                  <tr><td colspan="4" class="muted">Đang tải nhật ký...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
     </main>

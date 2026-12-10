@@ -1,0 +1,32 @@
+# Environment & local secrets
+.env
+config/runtime_config.json
+
+# Local SQLite database
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/*.sqlite*
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Local media / generated artifacts
+input/*.mp4
+input/*.mov
+input/*.mkv
+output/*.mp4
+output/*.mov
+output/*.txt
+
+# OS files
+.DS_Store
+Thumbs.db
