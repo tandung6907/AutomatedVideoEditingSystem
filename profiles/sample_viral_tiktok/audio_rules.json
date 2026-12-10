@@ -1,0 +1,21 @@
+{
+  "target_voice_lufs": -14.0,
+  "bgm_enabled": true,
+  "bgm_mood_tags": ["upbeat", "modern", "electronic_clean"],
+  "bgm_base_volume_db": -18.0,
+  "ducking": {
+    "enabled": true,
+    "threshold_db": -30.0,
+    "reduction_db": -10.0,
+    "attack_ms": 80,
+    "release_ms": 280
+  },
+  "fade_in_ms": 350,
+  "fade_out_ms": 600,
+  "sfx_triggers": {
+    "on_hook_start": "whoosh_impact",
+    "on_keyword_pop": "soft_pop",
+    "on_whip_pan": "whoosh_fast"
+  },
+  "sync_cuts_to_beat": true
+}

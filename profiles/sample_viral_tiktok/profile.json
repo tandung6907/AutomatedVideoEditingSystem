@@ -1,0 +1,35 @@
+{
+  "profile_name": "sample_viral_tiktok",
+  "display_name": "Viral Short-Form (TikTok / Reels / Shorts)",
+  "version": "1.0.0",
+  "description": "Phong cách dựng nhịp nhanh, giữ chân cao với hook 3 giây đầu, phụ đề động highlight từ khóa và audio ducking mượt.",
+  "learned_from_sample_rules_only": true,
+  "default_aspect_ratio": "9:16",
+  "supported_aspect_ratios": ["9:16", "16:9", "1:1"],
+  "pacing": {
+    "cuts_per_minute_target": 28,
+    "avg_shot_duration_sec": 2.1,
+    "min_shot_duration_sec": 0.9,
+    "max_shot_duration_sec": 4.2,
+    "remove_silence": true,
+    "silence_threshold_db": -38.0,
+    "silence_min_duration_ms": 280,
+    "silence_padding_ms": 90
+  },
+  "structure": {
+    "hook_duration_sec": 3.0,
+    "hook_strategy": "extract_highest_impact_statement_with_zoom_punch",
+    "main_content_pattern_interrupt_sec": 4.5,
+    "ending_cta_duration_sec": 2.5
+  },
+  "broll_rules": {
+    "enabled": true,
+    "max_coverage_ratio": 0.3,
+    "trigger_on": ["concrete_object", "action_verb", "statistic_or_metric"]
+  },
+  "retention_rules": [
+    "Khong de khung hinh tinh qua 4.2 giay",
+    "Tang nhe zoom hoac chen B-roll tai moi diem nhan tu khoa",
+    "Cat bo khoang lang dai hon 280ms nhung giu 90ms tho tu nhien"
+  ]
+}

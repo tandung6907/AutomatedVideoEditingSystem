@@ -1,0 +1,10 @@
+{
+  "style_label": "clean_vibrant_modern",
+  "brightness": 0.03,
+  "contrast": 1.12,
+  "saturation": 1.15,
+  "gamma": 1.0,
+  "temperature_shift": 4,
+  "sharpen_amount": 0.25,
+  "lut_file": null
+}
