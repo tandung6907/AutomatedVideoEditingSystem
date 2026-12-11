@@ -1,4 +1,4 @@
-"""FastAPI application factory assembling services, routers, static assets, and DB."""
+"""FastAPI application factory assembling services, routers, security headers, and DB."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from core.auth import ensure_default_admin
 from core.database import DatabaseManager
 from core.editing_planner import EditingPlanner
 from core.export_manager import ExportManager
+from core.rate_limiter import RateLimiter
 from core.style_learner import StyleLearner
 from core.video_analyzer import VideoAnalyzer
 from core.video_editor import VideoEditor
@@ -46,7 +47,7 @@ from services import (
 
 
 def create_app() -> FastAPI:
-    """Create and configure the FastAPI application with modular services & routers."""
+    """Create and configure the FastAPI application with multi-user isolation & security."""
     settings = get_settings()
     db = DatabaseManager(settings.resolved_database_url)
     db.init_db()
@@ -55,6 +56,7 @@ def create_app() -> FastAPI:
     claude_client = ClaudeClient(settings=settings)
     export_manager = ExportManager(settings=settings)
     memory_store = MemoryStore(memory_dir=settings.memory_dir, assets_dir=settings.assets_dir)
+    rate_limiter = RateLimiter()
     video_analyzer = VideoAnalyzer(settings=settings)
     style_learner = StyleLearner(claude_client=claude_client, settings=settings)
     editing_planner = EditingPlanner(claude_client=claude_client, settings=settings)
@@ -76,22 +78,23 @@ def create_app() -> FastAPI:
         style_learner=style_learner,
         memory_store=memory_store,
     )
-    memory_service = MemoryService(db=db, memory_store=memory_store)
+    memory_service = MemoryService(settings=settings, db=db)
     studio_service = StudioService(
         settings=settings,
         db=db,
         export_manager=export_manager,
         workspace_service=workspace_service,
+        profile_service=profile_service,
+        memory_service=memory_service,
         video_analyzer=video_analyzer,
         editing_planner=editing_planner,
         video_editor=video_editor,
-        memory_store=memory_store,
     )
 
     app = FastAPI(
         title="AI Video Editing Automation API",
-        version="2.1.0",
-        description="Modular FastAPI Backend (schemas / services / routers) cho VideoAI Studio.",
+        version="2.2.0",
+        description="Multi-user Modular FastAPI Backend cho VideoAI Studio.",
     )
     app.state.db = db
     app.state.ctx = AppContext(
@@ -100,6 +103,7 @@ def create_app() -> FastAPI:
         claude_client=claude_client,
         export_manager=export_manager,
         memory_store=memory_store,
+        rate_limiter=rate_limiter,
         auth_service=auth_service,
         workspace_service=workspace_service,
         video_history_service=video_history_service,
@@ -111,6 +115,14 @@ def create_app() -> FastAPI:
     @app.exception_handler(ServiceError)
     def handle_service_error(_request: Request, exc: ServiceError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
 
     app.add_middleware(
         CORSMiddleware,

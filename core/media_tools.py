@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 from pathlib import Path
 from typing import Any
@@ -77,4 +78,39 @@ def get_media_tools_status(settings: Settings | None = None) -> dict[str, Any]:
         "ffprobe_available": ffprobe_path is not None,
         "ffprobe_path": ffprobe_path,
         "probe_backend": "ffprobe" if ffprobe_path else "pyav",
+    }
+
+
+def _module_available(module_name: str) -> bool:
+    try:
+        return importlib.util.find_spec(module_name) is not None
+    except Exception:
+        return False
+
+
+def get_ai_engine_capabilities(settings: Settings | None = None) -> dict[str, Any]:
+    """Inspect whether heavy local video/ML dependencies are installed in the runtime."""
+    media = get_media_tools_status(settings)
+    has_av = _module_available("av")
+    has_cv2 = _module_available("cv2")
+    has_numpy = _module_available("numpy")
+    has_scenedetect = _module_available("scenedetect")
+    has_librosa = _module_available("librosa")
+    has_soundfile = _module_available("soundfile")
+    has_whisper = _module_available("faster_whisper")
+
+    video_processing_ready = bool(
+        media["ffmpeg_available"] and has_cv2 and has_numpy and has_av
+    )
+    return {
+        "video_processing_ready": video_processing_ready,
+        "ffmpeg": media["ffmpeg_available"],
+        "ffprobe": media["ffprobe_available"],
+        "pyav": has_av,
+        "opencv": has_cv2,
+        "numpy": has_numpy,
+        "scenedetect": has_scenedetect,
+        "librosa": has_librosa,
+        "soundfile": has_soundfile,
+        "faster_whisper": has_whisper,
     }

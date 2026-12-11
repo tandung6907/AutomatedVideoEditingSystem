@@ -6,15 +6,16 @@ import logging
 import os
 import subprocess
 from pathlib import Path
-
-import cv2
-import numpy as np
+from typing import TYPE_CHECKING
 
 from config.settings import Settings, get_settings
 from core.media_tools import resolve_ffmpeg_bin
 from schemas.editing import EditingPlan
 from schemas.profile import EditingProfile
-from core.video_analyzer import VideoAnalyzer
+from core.video_analyzer import VideoAnalyzer, _require_dep
+
+if TYPE_CHECKING:
+    import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,8 @@ def _compute_saliency_center(
     if not frames_bgr:
         return src_w / 2.0, src_h / 2.0
 
+    cv2 = _require_dep("cv2", "_compute_saliency_center")
+    np = _require_dep("numpy", "_compute_saliency_center")
     accum: np.ndarray | None = None
     prev_gray: np.ndarray | None = None
 
@@ -124,6 +127,8 @@ class VideoEditor:
         src_height: int | None = None,
     ) -> tuple[int, int, int, int]:
         """Compute subject-centered FFmpeg crop box (crop_w, crop_h, crop_x, crop_y)."""
+        cv2 = _require_dep("cv2", "compute_smart_crop_box")
+        np = _require_dep("numpy", "compute_smart_crop_box")
         frames: list[np.ndarray] = []
         cap = cv2.VideoCapture(str(video_path))
         try:

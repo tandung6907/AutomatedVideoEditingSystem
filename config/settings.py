@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     default_admin_email: str = Field(default="admin@local.dev", alias="DEFAULT_ADMIN_EMAIL")
     default_admin_password: str = Field(default="Admin@123", alias="DEFAULT_ADMIN_PASSWORD")
 
+    # Multi-user safety & cloud deployment limits
+    max_upload_size_mb: int = Field(default=100, alias="MAX_UPLOAD_SIZE_MB")
+    auth_rate_limit_per_minute: int = Field(default=60, alias="AUTH_RATE_LIMIT_PER_MINUTE")
+    default_register_role: str = Field(default="viewer", alias="DEFAULT_REGISTER_ROLE")
+
     @property
     def base_dir(self) -> Path:
         return BASE_DIR

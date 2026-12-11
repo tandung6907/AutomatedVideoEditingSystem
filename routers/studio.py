@@ -1,4 +1,4 @@
-"""AI Video Studio routes: Analysis, Persistent Memory, EditingPlan & Rough-Cut Render."""
+"""Per-user AI Video Studio routes: Analysis, Persistent Memory, EditingPlan & Rough-Cut."""
 
 from __future__ import annotations
 
@@ -31,18 +31,18 @@ def analyze_video_endpoint(
 @router.get("/analyze/history")
 def list_analysis_history(
     ctx: AppContext = Depends(get_ctx),
-    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
-    return ctx.studio_service.list_analysis_history()
+    return ctx.studio_service.list_analysis_history(current_user)
 
 
 @router.get("/memory")
 def get_persistent_memory(
     profile_name: str | None = None,
     ctx: AppContext = Depends(get_ctx),
-    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
-    return ctx.memory_service.get_memory(profile_name=profile_name)
+    return ctx.memory_service.get_memory(current_user=current_user, profile_name=profile_name)
 
 
 @router.post("/memory/preferences", status_code=201)

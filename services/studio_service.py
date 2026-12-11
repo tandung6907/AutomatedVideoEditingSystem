@@ -1,4 +1,4 @@
-"""AI Studio orchestration service: Analysis, EditingPlan creation, and Rough-Cut render."""
+"""Per-user AI Studio orchestration service: Analysis, EditingPlan, and Rough-Cut render."""
 
 from __future__ import annotations
 
@@ -13,10 +13,8 @@ from config.settings import Settings
 from core.database import DatabaseManager
 from core.editing_planner import EditingPlanner
 from core.export_manager import ExportManager, ExportManagerError
-from core.style_learner import ProfileNotFoundError, load_profile
 from core.video_analyzer import VideoAnalyzer
 from core.video_editor import VideoEditor
-from memory.memory_store import MemoryStore
 from models import UserModel
 from schemas.analysis import AnalyzeVideoRequest
 from schemas.editing import (
@@ -26,13 +24,15 @@ from schemas.editing import (
     RoughCutRenderResponse,
 )
 from services.exceptions import ServiceError
+from services.memory_service import MemoryService
+from services.profile_service import ProfileService
 from services.workspace_service import WorkspaceService
 
 logger = logging.getLogger(__name__)
 
 
 class StudioService:
-    """Coordinates Video Analysis, Adaptive Planning, and FFmpeg Rough-Cut Rendering."""
+    """Coordinates user-isolated Video Analysis, Planning, and FFmpeg Rough-Cut Rendering."""
 
     def __init__(
         self,
@@ -40,22 +40,24 @@ class StudioService:
         db: DatabaseManager,
         export_manager: ExportManager,
         workspace_service: WorkspaceService,
+        profile_service: ProfileService,
+        memory_service: MemoryService,
         video_analyzer: VideoAnalyzer,
         editing_planner: EditingPlanner,
         video_editor: VideoEditor,
-        memory_store: MemoryStore,
     ) -> None:
         self.settings = settings
         self.db = db
         self.export_manager = export_manager
         self.workspace_service = workspace_service
+        self.profile_service = profile_service
+        self.memory_service = memory_service
         self.video_analyzer = video_analyzer
         self.editing_planner = editing_planner
         self.video_editor = video_editor
-        self.memory_store = memory_store
 
-    def find_cached_analysis(self, video_file: Path) -> dict[str, Any] | None:
-        analyses_dir = self.settings.memory_dir / "analyses"
+    def find_cached_analysis(self, video_file: Path, current_user: UserModel) -> dict[str, Any] | None:
+        analyses_dir = self.workspace_service.user_memory_dir(current_user) / "analyses"
         if not analyses_dir.is_dir():
             return None
         prefix = f"{video_file.stem}__analysis_"
@@ -80,8 +82,12 @@ class StudioService:
     def analyze_video(
         self, payload: AnalyzeVideoRequest, current_user: UserModel
     ) -> dict[str, Any]:
-        video_path = self.workspace_service.resolve_video_path(payload.video_path)
-        save_dir = (self.settings.memory_dir / "analyses") if payload.save_report else None
+        video_path = self.workspace_service.resolve_video_path(payload.video_path, current_user)
+        save_dir = (
+            (self.workspace_service.user_memory_dir(current_user) / "analyses")
+            if payload.save_report
+            else None
+        )
         try:
             result = self.video_analyzer.analyze(
                 video_path,
@@ -101,32 +107,32 @@ class StudioService:
             )
         return result.model_dump(mode="json")
 
-    def list_analysis_history(self) -> dict[str, Any]:
-        analyses_dir = self.settings.memory_dir / "analyses"
+    def list_analysis_history(self, current_user: UserModel) -> dict[str, Any]:
+        analyses_dir = self.workspace_service.user_memory_dir(current_user) / "analyses"
         files = self.workspace_service.list_dir_files(analyses_dir, limit=20)
         return {"count": len(files), "analyses": files}
 
     def create_editing_plan(
         self, payload: CreateEditingPlanRequest, current_user: UserModel
     ) -> dict[str, Any]:
-        video_path = self.workspace_service.resolve_video_path(payload.input_video_path)
-        try:
-            profile = load_profile(self.settings.profiles_dir, payload.profile_name)
-        except ProfileNotFoundError as exc:
-            raise ServiceError(404, str(exc)) from exc
+        video_path = self.workspace_service.resolve_video_path(
+            payload.input_video_path, current_user
+        )
+        profile = self.profile_service.load_profile_for_user(payload.profile_name, current_user)
 
-        cached = self.find_cached_analysis(video_path)
+        cached = self.find_cached_analysis(video_path, current_user)
         if cached is not None:
             analysis_obj: Any = cached
         else:
             analysis_obj = self.video_analyzer.analyze(
                 video_path,
                 enable_asr=payload.enable_asr,
-                save_report_dir=self.settings.memory_dir / "analyses",
+                save_report_dir=self.workspace_service.user_memory_dir(current_user) / "analyses",
             )
 
         job_id = (payload.job_id or "").strip() or f"job_{uuid.uuid4().hex[:8]}"
-        prefs = self.memory_store.list_preferences(profile_name=profile.profile_name)
+        user_mem = self.memory_service.store_for_user(current_user)
+        prefs = user_mem.list_preferences(profile_name=profile.profile_name)
         try:
             plan = self.editing_planner.create_plan(
                 job_id=job_id,
@@ -140,7 +146,7 @@ class StudioService:
         except Exception as exc:
             raise ServiceError(500, f"Lỗi lập EditingPlan: {exc}") from exc
 
-        plans_dir = self.settings.memory_dir / "plans"
+        plans_dir = self.workspace_service.user_memory_dir(current_user) / "plans"
         plans_dir.mkdir(parents=True, exist_ok=True)
         plan_file = plans_dir / f"{job_id}.json"
         plan_file.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
@@ -176,12 +182,8 @@ class StudioService:
         self, payload: RoughCutRenderRequest, current_user: UserModel
     ) -> RoughCutRenderResponse:
         plan: EditingPlan = payload.plan
-        try:
-            profile = load_profile(self.settings.profiles_dir, plan.profile_name)
-        except ProfileNotFoundError as exc:
-            raise ServiceError(404, str(exc)) from exc
-
-        input_path = self.workspace_service.resolve_video_path(plan.input_video_path)
+        profile = self.profile_service.load_profile_for_user(plan.profile_name, current_user)
+        input_path = self.workspace_service.resolve_video_path(plan.input_video_path, current_user)
         plan = plan.model_copy(update={"input_video_path": str(input_path)})
 
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
@@ -194,8 +196,9 @@ class StudioService:
         if not safe_name.lower().endswith(".mp4"):
             safe_name += ".mp4"
 
-        self.settings.output_dir.mkdir(parents=True, exist_ok=True)
-        out_path = self.export_manager.resolve_unique_filepath(self.settings.output_dir, safe_name)
+        u_out = self.workspace_service.user_output_dir(current_user)
+        u_out.mkdir(parents=True, exist_ok=True)
+        out_path = self.export_manager.resolve_unique_filepath(u_out, safe_name)
 
         try:
             rendered = self.video_editor.render_rough_cut(
@@ -209,7 +212,7 @@ class StudioService:
             raise ServiceError(500, f"Lỗi render rough-cut: {exc}") from exc
 
         exported_path: str | None = None
-        if payload.auto_export:
+        if payload.auto_export and current_user.role == "admin":
             try:
                 exported_file = self.export_manager.export_file_atomic(
                     rendered, target_filename=rendered.name
@@ -220,7 +223,8 @@ class StudioService:
 
         size_bytes = rendered.stat().st_size
         final_recorded_path = exported_path or str(rendered)
-        self.memory_store.record_run(
+        user_mem = self.memory_service.store_for_user(current_user)
+        user_mem.record_run(
             run_type="rough_cut",
             profile_name=profile.profile_name,
             input_name=input_path.name,

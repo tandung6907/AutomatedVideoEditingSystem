@@ -1,4 +1,4 @@
-"""Workspace file scanning, upload handling, secure media streaming, and Auto-Export service."""
+"""Workspace file scanning, per-user media isolation, upload limits, and Auto-Export service."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from claude_integration.claude_client import ClaudeClient
 from config.settings import Settings
 from core.database import DatabaseManager
 from core.export_manager import ExportManager, ExportManagerError
-from core.media_tools import get_media_tools_status
+from core.media_tools import get_ai_engine_capabilities, get_media_tools_status
 from models import UserModel
 from schemas.export import ExportConfigRequest, ExportConfigResponse, ExportTestResponse
 from services.exceptions import ServiceError
@@ -20,7 +20,7 @@ ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 
 
 class WorkspaceService:
-    """Manages local workspace directories, video uploads, streaming, and Auto-Export."""
+    """Manages user-scoped media directories, uploads, streaming, and Auto-Export."""
 
     def __init__(
         self,
@@ -33,6 +33,43 @@ class WorkspaceService:
         self.db = db
         self.export_manager = export_manager
         self.claude_client = claude_client
+
+    def user_input_dir(self, current_user: UserModel) -> Path:
+        return self.settings.input_dir / f"user_{current_user.id}"
+
+    def user_output_dir(self, current_user: UserModel) -> Path:
+        return self.settings.output_dir / f"user_{current_user.id}"
+
+    def user_memory_dir(self, current_user: UserModel) -> Path:
+        return self.settings.memory_dir / f"user_{current_user.id}"
+
+    def user_profiles_dir(self, current_user: UserModel) -> Path:
+        return self.settings.profiles_dir / "users" / f"user_{current_user.id}"
+
+    def allowed_media_roots(self, current_user: UserModel) -> list[Path]:
+        roots = [
+            self.user_input_dir(current_user).resolve(),
+            self.user_output_dir(current_user).resolve(),
+        ]
+        if current_user.role == "admin":
+            export_dir, _ = self.export_manager.get_export_dir_info()
+            roots.append(export_dir.resolve())
+        return roots
+
+    def _is_path_allowed_for_user(self, resolved: Path, current_user: UserModel) -> bool:
+        if any(resolved.is_relative_to(root) for root in self.allowed_media_roots(current_user)):
+            return True
+        if current_user.role == "admin":
+            # Admin may access top-level shared input/output files, but NOT other users' private folders
+            in_root = self.settings.input_dir.resolve()
+            out_root = self.settings.output_dir.resolve()
+            for shared_root in (in_root, out_root):
+                if resolved.is_relative_to(shared_root):
+                    rel_parts = resolved.relative_to(shared_root).parts
+                    if rel_parts and rel_parts[0].startswith("user_") and rel_parts[0] != f"user_{current_user.id}":
+                        return False
+                    return True
+        return False
 
     @staticmethod
     def list_dir_files(directory: Path, limit: int = 30) -> list[dict[str, Any]]:
@@ -65,52 +102,60 @@ class WorkspaceService:
         items.sort(key=lambda pair: pair[0], reverse=True)
         return [item for _, item in items[:limit]]
 
-    def resolve_video_path(self, raw_path: str) -> Path:
-        """Resolve a video path safely across absolute paths, input/, output/, and workspace."""
+    def resolve_video_path(self, raw_path: str, current_user: UserModel) -> Path:
+        """Resolve a video path strictly scoped to `current_user`."""
         cleaned = raw_path.strip()
         if not cleaned:
             raise ServiceError(400, "Đường dẫn video không được để trống.")
+
         candidate = Path(cleaned).expanduser()
-        if candidate.is_absolute() and candidate.is_file():
-            return candidate.resolve()
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+            if not resolved.is_file():
+                raise ServiceError(404, f"Không tìm thấy file video: {cleaned}")
+            if not self._is_path_allowed_for_user(resolved, current_user):
+                raise ServiceError(403, "Bạn không có quyền truy cập file media của người dùng khác.")
+            return resolved
 
         norm = cleaned.replace("\\", "/").lstrip("./")
-        candidates: list[Path] = [
-            self.settings.base_dir / norm,
-            self.settings.input_dir / norm,
-            self.settings.output_dir / norm,
-        ]
+        u_in = self.user_input_dir(current_user)
+        u_out = self.user_output_dir(current_user)
+        in_prefix = f"input/user_{current_user.id}/"
+        out_prefix = f"output/user_{current_user.id}/"
+
+        candidates: list[Path] = []
+        if norm.startswith(in_prefix):
+            candidates.append(u_in / norm[len(in_prefix) :])
+        if norm.startswith(out_prefix):
+            candidates.append(u_out / norm[len(out_prefix) :])
+        candidates.extend([u_in / norm, u_out / norm, self.settings.base_dir / norm])
         if norm.startswith("input/"):
-            candidates.insert(0, self.settings.input_dir / norm[len("input/") :])
+            candidates.append(self.settings.input_dir / norm[len("input/") :])
         if norm.startswith("output/"):
-            candidates.insert(0, self.settings.output_dir / norm[len("output/") :])
+            candidates.append(self.settings.output_dir / norm[len("output/") :])
 
         for item in candidates:
             resolved = item.resolve()
             if resolved.is_file():
+                if not self._is_path_allowed_for_user(resolved, current_user):
+                    raise ServiceError(
+                        403, "Bạn không có quyền truy cập file media của người dùng khác."
+                    )
                 return resolved
+
         raise ServiceError(404, f"Không tìm thấy file video: {cleaned}")
 
-    def resolve_streamable_media(self, raw_path: str) -> Path:
-        """Resolve a video file ONLY inside allowed media folders (input/, output/, export_dir)."""
-        resolved = self.resolve_video_path(raw_path)
+    def resolve_streamable_media(self, raw_path: str, current_user: UserModel) -> Path:
+        """Resolve a video file inside current_user's allowed media folders."""
+        resolved = self.resolve_video_path(raw_path, current_user)
         if resolved.suffix.lower() not in ALLOWED_VIDEO_EXTENSIONS:
             raise ServiceError(403, f"Định dạng file không được phép stream: {resolved.suffix}")
-
-        export_dir, _ = self.export_manager.get_export_dir_info()
-        allowed_roots = [
-            self.settings.input_dir.resolve(),
-            self.settings.output_dir.resolve(),
-            export_dir.resolve(),
-        ]
-        if not any(resolved.is_relative_to(root) for root in allowed_roots):
-            raise ServiceError(403, "Không được phép truy cập file ngoài thư mục media hợp lệ.")
         return resolved
 
     def save_uploaded_video(
         self, filename: str, content: bytes, current_user: UserModel
     ) -> dict[str, Any]:
-        """Persist an uploaded video atomically into settings.input_dir."""
+        """Persist an uploaded video atomically into current_user's private input directory."""
         original_name = Path(filename or "upload.mp4").name
         suffix = Path(original_name).suffix.lower() or ".mp4"
         if suffix not in ALLOWED_VIDEO_EXTENSIONS:
@@ -118,8 +163,16 @@ class WorkspaceService:
         if not content:
             raise ServiceError(400, "File upload rỗng.")
 
-        self.settings.input_dir.mkdir(parents=True, exist_ok=True)
-        target = self.export_manager.resolve_unique_filepath(self.settings.input_dir, original_name)
+        max_bytes = max(1, int(self.settings.max_upload_size_mb)) * 1024 * 1024
+        if len(content) > max_bytes:
+            raise ServiceError(
+                413,
+                f"Dung lượng video vượt quá giới hạn {self.settings.max_upload_size_mb} MB.",
+            )
+
+        u_in = self.user_input_dir(current_user)
+        u_in.mkdir(parents=True, exist_ok=True)
+        target = self.export_manager.resolve_unique_filepath(u_in, original_name)
         tmp_path = target.with_name(f".{target.name}.tmp")
         try:
             tmp_path.write_bytes(content)
@@ -129,39 +182,52 @@ class WorkspaceService:
                 tmp_path.unlink(missing_ok=True)
 
         size_bytes = target.stat().st_size
+        rel_path = f"input/user_{current_user.id}/{target.name}"
         with self.db.session_scope() as session:
             self.db.log_activity(
                 session,
                 current_user.id,
                 current_user.username,
                 "video_upload",
-                f"Upload video '{target.name}' ({size_bytes} bytes) vào input/.",
+                f"Upload video '{target.name}' ({size_bytes} bytes) vào {rel_path}.",
             )
 
         return {
             "status": "uploaded",
             "filename": target.name,
             "path": str(target),
-            "relative_path": f"input/{target.name}",
+            "relative_path": rel_path,
             "size_bytes": size_bytes,
         }
 
-    def get_workspace_files(self) -> dict[str, Any]:
+    def get_workspace_files(self, current_user: UserModel) -> dict[str, Any]:
         export_dir, _ = self.export_manager.get_export_dir_info()
         media_status = get_media_tools_status(self.settings)
+        capabilities = get_ai_engine_capabilities(self.settings)
+        u_in = self.user_input_dir(current_user)
+        u_out = self.user_output_dir(current_user)
+
+        export_files = (
+            self.list_dir_files(export_dir)
+            if current_user.role == "admin"
+            else self.list_dir_files(u_out)
+        )
+
         return {
             "python_pid": os.getpid(),
+            "user_id": current_user.id,
             "workspace_dir": str(self.settings.base_dir),
             "ffmpeg_available": media_status["ffmpeg_available"],
             "ffprobe_available": media_status["ffprobe_available"],
             "probe_backend": media_status["probe_backend"],
+            "capabilities": capabilities,
             "claude_api_configured": self.claude_client.is_configured(),
-            "input_dir": str(self.settings.input_dir),
-            "output_dir": str(self.settings.output_dir),
-            "export_dir": str(export_dir),
-            "input_files": self.list_dir_files(self.settings.input_dir),
-            "output_files": self.list_dir_files(self.settings.output_dir),
-            "export_files": self.list_dir_files(export_dir),
+            "input_dir": str(u_in),
+            "output_dir": str(u_out),
+            "export_dir": str(export_dir if current_user.role == "admin" else u_out),
+            "input_files": self.list_dir_files(u_in),
+            "output_files": self.list_dir_files(u_out),
+            "export_files": export_files,
         }
 
     def get_export_dir_config(self) -> ExportConfigResponse:

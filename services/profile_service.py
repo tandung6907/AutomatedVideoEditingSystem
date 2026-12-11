@@ -1,4 +1,4 @@
-"""Editing Profile management, One-Time Style Learning, Integrity & YAML service."""
+"""Per-user Editing Profile management, One-Time Style Learning, Integrity & YAML service."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from core.style_learner import (
     StyleLearner,
     export_profile_yaml,
     import_profile_yaml,
-    list_profiles,
+    list_profiles as scan_profiles_dir,
     load_profile,
     save_profile,
     validate_profile_integrity,
@@ -31,7 +31,7 @@ from services.workspace_service import WorkspaceService
 
 
 class ProfileService:
-    """Orchestrates 5-file Editing Profile CRUD, One-Time Style Learning, and YAML."""
+    """Orchestrates shared system templates + per-user private 5-file Editing Profiles."""
 
     def __init__(
         self,
@@ -49,39 +49,66 @@ class ProfileService:
         self.style_learner = style_learner
         self.memory_store = memory_store
 
-    def list_profiles(self) -> dict[str, Any]:
-        profiles = list_profiles(self.settings.profiles_dir)
-        return {"count": len(profiles), "profiles": profiles}
+    def _resolve_profile_base_dir(self, profile_name: str, current_user: UserModel) -> Path:
+        """Return user's personal profile root if present, else shared system profiles_dir."""
+        safe_name = Path(profile_name).name
+        user_dir = self.workspace_service.user_profiles_dir(current_user)
+        if (user_dir / safe_name / "profile.json").exists():
+            return user_dir
+        if (self.settings.profiles_dir / safe_name / "profile.json").exists():
+            return self.settings.profiles_dir
+        raise ServiceError(404, f"Không tìm thấy Editing Profile: {safe_name}")
 
-    def get_profile_detail(self, profile_name: str) -> dict[str, Any]:
+    def load_profile_for_user(self, profile_name: str, current_user: UserModel) -> EditingProfile:
+        base_dir = self._resolve_profile_base_dir(profile_name, current_user)
         try:
-            profile = load_profile(self.settings.profiles_dir, profile_name)
+            return load_profile(base_dir, profile_name)
         except ProfileNotFoundError as exc:
             raise ServiceError(404, str(exc)) from exc
-        return profile.model_dump()
+
+    def list_profiles(self, current_user: UserModel) -> dict[str, Any]:
+        system_profiles = [
+            {**item, "scope": "system"}
+            for item in scan_profiles_dir(self.settings.profiles_dir)
+        ]
+        user_dir = self.workspace_service.user_profiles_dir(current_user)
+        personal_profiles = [
+            {**item, "scope": "personal"}
+            for item in scan_profiles_dir(user_dir)
+        ]
+
+        by_name: dict[str, dict[str, Any]] = {}
+        for item in system_profiles:
+            by_name[item["profile_name"]] = item
+        for item in personal_profiles:
+            by_name[item["profile_name"]] = item
+
+        merged = sorted(by_name.values(), key=lambda p: p["profile_name"].lower())
+        return {"count": len(merged), "profiles": merged}
+
+    def get_profile_detail(self, profile_name: str, current_user: UserModel) -> dict[str, Any]:
+        return self.load_profile_for_user(profile_name, current_user).model_dump()
 
     def create_profile(
         self, payload: CreateProfileRequest, current_user: UserModel
     ) -> dict[str, Any]:
         base_name = Path(payload.base_profile).name if payload.base_profile.strip() else ""
-        if base_name and (self.settings.profiles_dir / base_name / "profile.json").exists():
+        base: EditingProfile | None = None
+        if base_name:
             try:
-                base = load_profile(self.settings.profiles_dir, base_name)
-                new_profile = base.model_copy(
-                    update={
-                        "profile_name": payload.profile_name,
-                        "display_name": payload.display_name,
-                        "default_aspect_ratio": payload.default_aspect_ratio,
-                        "description": payload.description or base.description,
-                    }
-                )
-            except ProfileNotFoundError:
-                new_profile = EditingProfile(
-                    profile_name=payload.profile_name,
-                    display_name=payload.display_name,
-                    default_aspect_ratio=payload.default_aspect_ratio,
-                    description=payload.description,
-                )
+                base = self.load_profile_for_user(base_name, current_user)
+            except ServiceError:
+                base = None
+
+        if base is not None:
+            new_profile = base.model_copy(
+                update={
+                    "profile_name": payload.profile_name,
+                    "display_name": payload.display_name,
+                    "default_aspect_ratio": payload.default_aspect_ratio,
+                    "description": payload.description or base.description,
+                }
+            )
         else:
             new_profile = EditingProfile(
                 profile_name=payload.profile_name,
@@ -90,8 +117,9 @@ class ProfileService:
                 description=payload.description,
             )
 
+        target_root = self.workspace_service.user_profiles_dir(current_user)
         try:
-            saved_dir = save_profile(self.settings.profiles_dir, new_profile, overwrite=False)
+            saved_dir = save_profile(target_root, new_profile, overwrite=False)
         except FileExistsError as exc:
             raise ServiceError(409, str(exc)) from exc
 
@@ -101,7 +129,7 @@ class ProfileService:
                 current_user.id,
                 current_user.username,
                 "profile_create",
-                f"Tạo profile '{payload.profile_name}' ({payload.default_aspect_ratio}).",
+                f"Tạo profile cá nhân '{payload.profile_name}' ({payload.default_aspect_ratio}).",
             )
 
         return {
@@ -113,11 +141,14 @@ class ProfileService:
     def learn_style_profile(
         self, payload: LearnStyleRequest, current_user: UserModel
     ) -> dict[str, Any]:
-        sample_path = self.workspace_service.resolve_video_path(payload.sample_video_path)
+        sample_path = self.workspace_service.resolve_video_path(
+            payload.sample_video_path, current_user
+        )
+        target_root = self.workspace_service.user_profiles_dir(current_user)
         try:
             analysis = self.video_analyzer.analyze(sample_path, enable_asr=payload.enable_asr)
             profile, saved_dir = self.style_learner.learn_and_save_profile(
-                profiles_dir=self.settings.profiles_dir,
+                profiles_dir=target_root,
                 profile_name=payload.profile_name,
                 analysis_data=analysis,
                 display_name=payload.display_name.strip() or None,
@@ -125,7 +156,7 @@ class ProfileService:
                 overwrite=payload.overwrite,
                 use_claude=payload.use_claude,
             )
-            integrity = validate_profile_integrity(self.settings.profiles_dir, profile.profile_name)
+            integrity = validate_profile_integrity(target_root, profile.profile_name)
         except FileExistsError as exc:
             raise ServiceError(409, str(exc)) from exc
         except ServiceError:
@@ -133,7 +164,11 @@ class ProfileService:
         except Exception as exc:
             raise ServiceError(500, f"Lỗi học phong cách: {exc}") from exc
 
-        self.memory_store.record_run(
+        user_mem = MemoryStore(
+            memory_dir=self.workspace_service.user_memory_dir(current_user),
+            assets_dir=self.settings.assets_dir,
+        )
+        user_mem.record_run(
             run_type="style_learn",
             profile_name=profile.profile_name,
             input_name=sample_path.name,
@@ -167,14 +202,12 @@ class ProfileService:
             },
         }
 
-    def check_integrity(self, profile_name: str) -> dict[str, Any]:
-        return validate_profile_integrity(self.settings.profiles_dir, profile_name)
+    def check_integrity(self, profile_name: str, current_user: UserModel) -> dict[str, Any]:
+        base_dir = self._resolve_profile_base_dir(profile_name, current_user)
+        return validate_profile_integrity(base_dir, profile_name)
 
-    def export_yaml(self, profile_name: str) -> dict[str, Any]:
-        try:
-            profile = load_profile(self.settings.profiles_dir, profile_name)
-        except ProfileNotFoundError as exc:
-            raise ServiceError(404, str(exc)) from exc
+    def export_yaml(self, profile_name: str, current_user: UserModel) -> dict[str, Any]:
+        profile = self.load_profile_for_user(profile_name, current_user)
         return {
             "profile_name": profile.profile_name,
             "yaml": export_profile_yaml(profile),
@@ -183,11 +216,10 @@ class ProfileService:
     def import_yaml(
         self, payload: ProfileYamlImportRequest, current_user: UserModel
     ) -> dict[str, Any]:
+        target_root = self.workspace_service.user_profiles_dir(current_user)
         try:
             profile = import_profile_yaml(payload.yaml_content)
-            saved_dir = save_profile(
-                self.settings.profiles_dir, profile, overwrite=payload.overwrite
-            )
+            saved_dir = save_profile(target_root, profile, overwrite=payload.overwrite)
         except FileExistsError as exc:
             raise ServiceError(409, str(exc)) from exc
         except Exception as exc:
@@ -199,7 +231,7 @@ class ProfileService:
                 current_user.id,
                 current_user.username,
                 "profile_import_yaml",
-                f"Import YAML thành profile '{profile.profile_name}'.",
+                f"Import YAML thành profile cá nhân '{profile.profile_name}'.",
             )
         return {
             "status": "imported",

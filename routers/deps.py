@@ -13,6 +13,7 @@ from config.settings import Settings
 from core.auth import AuthError, PERMISSION_LABELS, decode_access_token, has_permission
 from core.database import DatabaseManager
 from core.export_manager import ExportManager
+from core.rate_limiter import RateLimiter
 from memory.memory_store import MemoryStore
 from models import UserModel
 from services import (
@@ -36,6 +37,7 @@ class AppContext:
     claude_client: ClaudeClient
     export_manager: ExportManager
     memory_store: MemoryStore
+    rate_limiter: RateLimiter
     auth_service: AuthService
     workspace_service: WorkspaceService
     video_history_service: VideoHistoryService

@@ -1,4 +1,4 @@
-"""Rolling 5-item Video Queue & Export History database service."""
+"""Per-user Rolling 5-item Video Queue & Export History database service."""
 
 from __future__ import annotations
 
@@ -13,15 +13,16 @@ from schemas.video import EditingVideoCreateRequest, ExportedVideoCreateRequest
 
 
 class VideoHistoryService:
-    """Manages rolling 5-item editing_videos and exported_videos history tables."""
+    """Manages per-user rolling 5-item editing_videos and exported_videos history tables."""
 
     def __init__(self, db: DatabaseManager) -> None:
         self.db = db
 
-    def list_editing_videos(self) -> dict[str, Any]:
+    def list_editing_videos(self, current_user: UserModel) -> dict[str, Any]:
         with self.db.session_scope() as session:
             rows = session.scalars(
                 select(EditingVideoModel)
+                .where(EditingVideoModel.user_id == current_user.id)
                 .order_by(EditingVideoModel.created_at.desc(), EditingVideoModel.id.desc())
                 .limit(MAX_RECENT_VIDEOS)
             ).all()
@@ -44,7 +45,14 @@ class VideoHistoryService:
                 progress_percent=payload.progress_percent,
                 notes=payload.notes.strip(),
             )
-            total_stored = session.scalar(select(func.count(EditingVideoModel.id))) or 0
+            total_stored = (
+                session.scalar(
+                    select(func.count(EditingVideoModel.id)).where(
+                        EditingVideoModel.user_id == current_user.id
+                    )
+                )
+                or 0
+            )
             evicted_note = (
                 f" | Đã đẩy cũ nhất: {', '.join(item['title'] for item in evicted)}"
                 if evicted
@@ -67,10 +75,11 @@ class VideoHistoryService:
             "total_stored": total_stored,
         }
 
-    def list_exported_videos(self) -> dict[str, Any]:
+    def list_exported_videos(self, current_user: UserModel) -> dict[str, Any]:
         with self.db.session_scope() as session:
             rows = session.scalars(
                 select(ExportedVideoModel)
+                .where(ExportedVideoModel.user_id == current_user.id)
                 .order_by(ExportedVideoModel.exported_at.desc(), ExportedVideoModel.id.desc())
                 .limit(MAX_RECENT_VIDEOS)
             ).all()
@@ -98,7 +107,14 @@ class VideoHistoryService:
                 qc_passed=payload.qc_passed,
                 qc_score=payload.qc_score,
             )
-            total_stored = session.scalar(select(func.count(ExportedVideoModel.id))) or 0
+            total_stored = (
+                session.scalar(
+                    select(func.count(ExportedVideoModel.id)).where(
+                        ExportedVideoModel.user_id == current_user.id
+                    )
+                )
+                or 0
+            )
             evicted_note = (
                 f" | Đã đẩy cũ nhất: {', '.join(item['title'] for item in evicted)}"
                 if evicted

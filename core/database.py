@@ -162,6 +162,7 @@ class DatabaseManager:
             EditingVideoModel,
             EditingVideoModel.created_at,
             max_items=max_items,
+            user_id=user_id,
         )
         return entry, evicted
 
@@ -203,6 +204,7 @@ class DatabaseManager:
             ExportedVideoModel,
             ExportedVideoModel.exported_at,
             max_items=max_items,
+            user_id=user_id,
         )
         return entry, evicted
 

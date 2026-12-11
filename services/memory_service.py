@@ -1,9 +1,10 @@
-"""Persistent Memory preferences, run history, and asset scanning service."""
+"""Per-user Persistent Memory preferences, run history, and asset scanning service."""
 
 from __future__ import annotations
 
 from typing import Any
 
+from config.settings import Settings
 from core.database import DatabaseManager
 from memory.memory_store import MemoryStore
 from models import UserModel
@@ -12,23 +13,33 @@ from services.exceptions import ServiceError
 
 
 class MemoryService:
-    """Manages persistent user preferences, run logs, and local asset suggestions."""
+    """Manages isolated per-user persistent preferences, run logs, and local assets."""
 
-    def __init__(self, db: DatabaseManager, memory_store: MemoryStore) -> None:
+    def __init__(self, settings: Settings, db: DatabaseManager) -> None:
+        self.settings = settings
         self.db = db
-        self.memory_store = memory_store
 
-    def get_memory(self, profile_name: str | None = None) -> dict[str, Any]:
+    def store_for_user(self, current_user: UserModel) -> MemoryStore:
+        return MemoryStore(
+            memory_dir=self.settings.memory_dir / f"user_{current_user.id}",
+            assets_dir=self.settings.assets_dir,
+        )
+
+    def get_memory(
+        self, current_user: UserModel, profile_name: str | None = None
+    ) -> dict[str, Any]:
+        store = self.store_for_user(current_user)
         return {
-            "preferences": self.memory_store.list_preferences(profile_name=profile_name),
-            "runs": self.memory_store.list_runs(limit=20),
-            "assets": self.memory_store.scan_local_assets(),
+            "preferences": store.list_preferences(profile_name=profile_name),
+            "runs": store.list_runs(limit=20),
+            "assets": store.scan_local_assets(),
         }
 
     def add_preference(
         self, payload: MemoryPreferenceRequest, current_user: UserModel
     ) -> dict[str, Any]:
-        entry = self.memory_store.add_preference(
+        store = self.store_for_user(current_user)
+        entry = store.add_preference(
             rule_text=payload.rule_text,
             category=payload.category,
             profile_name=payload.profile_name,
@@ -45,7 +56,8 @@ class MemoryService:
         return {"status": "saved", "preference": entry}
 
     def delete_preference(self, pref_id: str, current_user: UserModel) -> dict[str, Any]:
-        removed = self.memory_store.remove_preference(pref_id)
+        store = self.store_for_user(current_user)
+        removed = store.remove_preference(pref_id)
         if not removed:
             raise ServiceError(404, f"Không tìm thấy preference ID={pref_id}.")
         with self.db.session_scope() as session:

@@ -1,4 +1,4 @@
-"""Editing Profiles, One-Time Style Learning, Integrity & YAML routes."""
+"""Per-user Editing Profiles, One-Time Style Learning, Integrity & YAML routes."""
 
 from __future__ import annotations
 
@@ -20,18 +20,18 @@ router = APIRouter(prefix="/api/profiles", tags=["profiles"])
 @router.get("")
 def get_profiles(
     ctx: AppContext = Depends(get_ctx),
-    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
-    return ctx.profile_service.list_profiles()
+    return ctx.profile_service.list_profiles(current_user)
 
 
 @router.get("/{profile_name}")
 def get_profile_detail(
     profile_name: str,
     ctx: AppContext = Depends(get_ctx),
-    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
-    return ctx.profile_service.get_profile_detail(profile_name)
+    return ctx.profile_service.get_profile_detail(profile_name, current_user)
 
 
 @router.post("/create", status_code=201)
@@ -56,18 +56,18 @@ def learn_style_profile(
 def check_profile_integrity(
     profile_name: str,
     ctx: AppContext = Depends(get_ctx),
-    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
-    return ctx.profile_service.check_integrity(profile_name)
+    return ctx.profile_service.check_integrity(profile_name, current_user)
 
 
 @router.get("/{profile_name}/yaml")
 def export_profile_as_yaml(
     profile_name: str,
     ctx: AppContext = Depends(get_ctx),
-    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
-    return ctx.profile_service.export_yaml(profile_name)
+    return ctx.profile_service.export_yaml(profile_name, current_user)
 
 
 @router.post("/import-yaml", status_code=201)

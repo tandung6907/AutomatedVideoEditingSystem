@@ -5,7 +5,7 @@ from __future__ import annotations
 import mimetypes
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from core.auth import PERMISSION_LABELS, has_permission
@@ -45,9 +45,9 @@ def test_local_export(
 @router.get("/workspace/files")
 def get_workspace_files(
     ctx: AppContext = Depends(get_ctx),
-    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
-    return ctx.workspace_service.get_workspace_files()
+    return ctx.workspace_service.get_workspace_files(current_user)
 
 
 @router.post("/videos/upload", status_code=201)
@@ -70,9 +70,9 @@ async def upload_input_video(
 @router.get("/videos/editing")
 def list_editing_videos(
     ctx: AppContext = Depends(get_ctx),
-    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
-    return ctx.video_history_service.list_editing_videos()
+    return ctx.video_history_service.list_editing_videos(current_user)
 
 
 @router.post("/videos/editing", status_code=201)
@@ -87,9 +87,9 @@ def create_editing_video(
 @router.get("/videos/exported")
 def list_exported_videos(
     ctx: AppContext = Depends(get_ctx),
-    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
-    return ctx.video_history_service.list_exported_videos()
+    return ctx.video_history_service.list_exported_videos(current_user)
 
 
 @router.post("/videos/exported", status_code=201)
@@ -108,13 +108,11 @@ def stream_media_file(
     current_user: UserModel = Depends(get_current_user_for_media),
 ) -> FileResponse:
     if not has_permission(current_user.role, "dashboard:view"):
-        from fastapi import HTTPException
-
         raise HTTPException(
             status_code=403,
             detail=f"Không có quyền: {PERMISSION_LABELS.get('dashboard:view', 'dashboard:view')}",
         )
-    resolved = ctx.workspace_service.resolve_streamable_media(path)
+    resolved = ctx.workspace_service.resolve_streamable_media(path, current_user)
     media_type, _ = mimetypes.guess_type(str(resolved))
     return FileResponse(
         path=str(resolved),

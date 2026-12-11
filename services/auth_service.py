@@ -38,12 +38,15 @@ class AuthService:
             if session.scalar(select(UserModel).where(UserModel.email == email)) is not None:
                 raise ServiceError(409, f"Email '{email}' đã được đăng ký.")
 
+            raw_default_role = self.settings.default_register_role.strip().lower()
+            assigned_role = raw_default_role if raw_default_role in ("viewer", "editor") else "viewer"
+
             new_user = UserModel(
                 username=username,
                 email=email,
                 full_name=full_name,
                 password_hash=hash_password(payload.password),
-                role="viewer",
+                role=assigned_role,
                 is_active=True,
                 last_login_at=utc_now(),
             )
@@ -54,7 +57,7 @@ class AuthService:
                 new_user.id,
                 new_user.username,
                 "auth_register",
-                f"Đăng ký tài khoản mới với vai trò mặc định 'viewer' ({new_user.email}).",
+                f"Đăng ký tài khoản mới với vai trò mặc định '{assigned_role}' ({new_user.email}).",
             )
             user_data = user_to_public_dict(new_user)
             token, expires_in = create_access_token(new_user, self.settings)

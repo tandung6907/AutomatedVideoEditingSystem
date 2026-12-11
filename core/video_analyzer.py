@@ -13,17 +13,13 @@ import time
 from datetime import datetime, timezone
 from math import gcd
 from pathlib import Path
-from typing import Any, Callable
-
-import av
-import cv2
-import librosa
-import numpy as np
-import soundfile as sf
-from scenedetect import AdaptiveDetector, ContentDetector, SceneManager, open_video
+from typing import TYPE_CHECKING, Any, Callable
 
 from config.settings import Settings, get_settings
 from core.media_tools import resolve_ffmpeg_bin, resolve_ffprobe_bin
+
+if TYPE_CHECKING:
+    import numpy as np
 from schemas.analysis import (
     AudioAnalysisMetrics,
     EditingMetrics,
@@ -75,6 +71,18 @@ def _parse_fraction(value: str | None) -> float:
         return float(text)
     except ValueError:
         return 0.0
+
+
+def _require_dep(module_name: str, feature: str) -> Any:
+    """Import a heavy media/ML dependency lazily with a friendly cloud fallback message."""
+    try:
+        return __import__(module_name)
+    except ImportError as exc:
+        raise RuntimeError(
+            f"Thiếu thư viện '{module_name}' để chạy tính năng '{feature}'. "
+            "Môi trường cloud nhẹ (Render Free) chỉ chạy giao diện web & quản lý dự án; "
+            "hãy cài requirements.txt ở máy cục bộ để xử lý video AI."
+        ) from exc
 
 
 def _rgb_to_hex(rgb: tuple[int, int, int] | list[int] | np.ndarray) -> str:
@@ -165,6 +173,7 @@ class VideoAnalyzer:
         )
 
     def _probe_with_pyav(self, path: Path, file_size: int) -> VideoTechnicalMetadata:
+        av = _require_dep("av", "probe_metadata (PyAV)")
         with av.open(str(path)) as container:
             v_stream = next((s for s in container.streams if s.type == "video"), None)
             a_stream = next((s for s in container.streams if s.type == "audio"), None)
@@ -231,14 +240,17 @@ class VideoAnalyzer:
 
         scene_list: list[tuple[Any, Any]] = []
         try:
-            video = open_video(str(path))
-            scene_manager = SceneManager()
+            scenedetect = _require_dep("scenedetect", "detect_scenes")
+            video = scenedetect.open_video(str(path))
+            scene_manager = scenedetect.SceneManager()
             if use_adaptive:
-                scene_manager.add_detector(AdaptiveDetector())
+                scene_manager.add_detector(scenedetect.AdaptiveDetector())
             else:
-                scene_manager.add_detector(ContentDetector(threshold=threshold))
+                scene_manager.add_detector(scenedetect.ContentDetector(threshold=threshold))
             scene_manager.detect_scenes(video, show_progress=False)
             scene_list = scene_manager.get_scene_list()
+        except RuntimeError:
+            raise
         except Exception as exc:
             logger.warning("PySceneDetect failed on %s (%s); defaulting to single scene.", path.name, exc)
 
@@ -305,6 +317,8 @@ class VideoAnalyzer:
         max_frames: int = 120,
     ) -> tuple[VisualAnalysisMetrics, list[tuple[float, np.ndarray]]]:
         """Sample video frames efficiently in RAM to extract color, brightness, motion & zoom."""
+        cv2 = _require_dep("cv2", "analyze_visual_frames")
+        np = _require_dep("numpy", "analyze_visual_frames")
         cap = cv2.VideoCapture(str(video_path))
         if not cap.isOpened():
             raise RuntimeError(f"OpenCV failed to open video: {video_path}")
@@ -396,6 +410,8 @@ class VideoAnalyzer:
     def _extract_dominant_colors(self, color_samples: list[np.ndarray], k: int = 5) -> list[str]:
         if not color_samples:
             return []
+        cv2 = _require_dep("cv2", "_extract_dominant_colors")
+        np = _require_dep("numpy", "_extract_dominant_colors")
         stacked = np.vstack(color_samples).astype(np.float32)
         if len(stacked) > 12000:
             step = max(1, len(stacked) // 12000)
@@ -418,6 +434,7 @@ class VideoAnalyzer:
     ) -> str:
         if not color_samples:
             return "neutral"
+        np = _require_dep("numpy", "_classify_color_tone")
         pixels = np.vstack(color_samples)
         mean_r, mean_g, mean_b = np.mean(pixels, axis=0)
         if avg_contrast >= 0.52:
@@ -435,6 +452,8 @@ class VideoAnalyzer:
     ) -> tuple[str, float, list[float]]:
         if len(sampled) < 2:
             return "static", 0.0, []
+        cv2 = _require_dep("cv2", "_estimate_motion_and_zoom")
+        np = _require_dep("numpy", "_estimate_motion_and_zoom")
 
         mags: list[float] = []
         zoom_timestamps: list[float] = []
@@ -511,6 +530,8 @@ class VideoAnalyzer:
         if not metadata.has_audio:
             return AudioAnalysisMetrics(has_audio=False, duration_sec=metadata.duration_sec)
 
+        np = _require_dep("numpy", "analyze_audio")
+        sf = _require_dep("soundfile", "analyze_audio")
         ffmpeg_bin = resolve_ffmpeg_bin(self.settings)
         with tempfile.TemporaryDirectory(prefix="vae_audio_") as tmp_dir:
             wav_path = Path(tmp_dir) / "audio_16k.wav"
@@ -612,6 +633,8 @@ class VideoAnalyzer:
         threshold_db: float = -38.0,
         min_duration_ms: int = 300,
     ) -> tuple[list[SilenceInterval], float, np.ndarray, np.ndarray]:
+        np = _require_dep("numpy", "_detect_silence_intervals")
+        librosa = _require_dep("librosa", "_detect_silence_intervals")
         win = max(1, int(0.05 * sr))
         hop = max(1, int(0.02 * sr))
         if len(samples) < win:
@@ -656,9 +679,11 @@ class VideoAnalyzer:
         return silences, speech_ratio, frame_times, frame_db
 
     def _estimate_beats(self, samples: np.ndarray, sr: int) -> tuple[float, list[float]]:
+        np = _require_dep("numpy", "_estimate_beats")
         if len(samples) < sr * 0.5 or float(np.max(np.abs(samples))) < 1e-4:
             return 0.0, []
         try:
+            librosa = _require_dep("librosa", "_estimate_beats")
             tempo, beat_frames = librosa.beat.beat_track(y=samples, sr=sr)
             bpm_val = float(np.atleast_1d(tempo)[0])
             beat_times = librosa.frames_to_time(beat_frames, sr=sr)
@@ -678,6 +703,8 @@ class VideoAnalyzer:
         if len(samples) < sr or len(frame_db) < 10:
             return False, 0.0
         try:
+            np = _require_dep("numpy", "_detect_audio_ducking")
+            librosa = _require_dep("librosa", "_detect_audio_ducking")
             hop = max(1, int(0.02 * sr))
             stft = np.abs(librosa.stft(samples, n_fft=512, hop_length=hop))
             freqs = librosa.fft_frequencies(sr=sr, n_fft=512)
@@ -708,6 +735,7 @@ class VideoAnalyzer:
     ) -> tuple[bool, float, bool, float]:
         if len(frame_times) < 12:
             return False, 0.0, False, 0.0
+        np = _require_dep("numpy", "_detect_fades")
 
         fade_in = False
         fade_in_sec = 0.0
@@ -844,6 +872,8 @@ class VideoAnalyzer:
                 embedded_tracks=metadata.embedded_subtitle_streams,
             )
 
+        cv2 = _require_dep("cv2", "analyze_subtitles")
+        np = _require_dep("numpy", "analyze_subtitles")
         band_scores: dict[str, list[float]] = {
             "top": [],
             "middle": [],

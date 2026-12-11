@@ -67,7 +67,7 @@ def list_profiles(profiles_dir: Path) -> list[dict[str, Any]]:
 
     summaries: list[dict[str, Any]] = []
     for entry in sorted(profiles_dir.iterdir(), key=lambda p: p.name.lower()):
-        if not entry.is_dir() or entry.name.startswith("_"):
+        if not entry.is_dir() or entry.name.startswith("_") or entry.name == "users":
             continue
         profile_file = entry / "profile.json"
         if not profile_file.exists():

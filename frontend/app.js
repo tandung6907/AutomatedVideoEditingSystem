@@ -407,14 +407,14 @@ function renderMediaLists() {
   const inputVideos = (workspaceCache.input_files || []).filter((f) => videoRegex.test(f.name));
 
   if (!inputVideos.length) {
-    els.mediaInputList.innerHTML = '<p class="muted-sm">Chưa có video nào trong <code>input/</code>. Hãy tải video lên ở trên.</p>';
+    els.mediaInputList.innerHTML = '<p class="muted-sm">Chưa có video nào trong kho cá nhân. Hãy tải video lên ở trên.</p>';
   } else {
     els.mediaInputList.innerHTML = inputVideos
       .map((f) => {
-        const rel = `input/${f.name}`;
-        const active = activeVideoPath === rel || activeVideoPath === f.path;
+        const uidPrefix = currentUser ? `input/user_${currentUser.id}/${f.name}` : `input/${f.name}`;
+        const active = activeVideoPath === uidPrefix || activeVideoPath === f.path;
         return `
-        <button type="button" class="media-card ${active ? "active" : ""}" data-src-path="${escapeHtml(rel)}" data-src-name="${escapeHtml(f.name)}">
+        <button type="button" class="media-card ${active ? "active" : ""}" data-src-path="${escapeHtml(uidPrefix)}" data-src-name="${escapeHtml(f.name)}">
           <div class="card-main">
             <div class="card-title">${escapeHtml(f.name)}</div>
             <div class="card-sub">${escapeHtml(formatBytes(f.size_bytes))}</div>
@@ -429,7 +429,8 @@ function renderMediaLists() {
     });
 
     if (!activeVideoPath && inputVideos[0]) {
-      selectSourceVideo(`input/${inputVideos[0].name}`, inputVideos[0].name);
+      const uidPrefix = currentUser ? `input/user_${currentUser.id}/${inputVideos[0].name}` : `input/${inputVideos[0].name}`;
+      selectSourceVideo(uidPrefix, inputVideos[0].name);
     }
   }
 
@@ -471,6 +472,10 @@ async function loadWorkspaceFiles() {
   try {
     const { data } = await apiFetch("/api/workspace/files");
     workspaceCache = data;
+    if (data.capabilities && data.capabilities.video_processing_ready === false && els.studioAnalyzeStatus) {
+      els.studioAnalyzeStatus.textContent =
+        "Đang chạy trên Cloud Web nhẹ (Render Free) — hỗ trợ quản lý media, profiles & phát video; xử lý FFmpeg/OpenCV chạy tại máy local.";
+    }
     renderMediaLists();
   } catch (err) {
     els.mediaInputList.innerHTML = `<p class="muted-sm">Không tải được danh sách file: ${escapeHtml(err.message)}</p>`;
