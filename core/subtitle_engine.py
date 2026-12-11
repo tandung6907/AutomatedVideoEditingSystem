@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from core.schemas import SubtitleRules
+from schemas.profile import SubtitleRules
 
 logger = logging.getLogger(__name__)
 

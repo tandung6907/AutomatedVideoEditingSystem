@@ -1,0 +1,79 @@
+"""Editing Profiles, One-Time Style Learning, Integrity & YAML routes."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends
+
+from models import UserModel
+from routers.deps import AppContext, get_ctx, require_permission
+from schemas.profile import (
+    CreateProfileRequest,
+    LearnStyleRequest,
+    ProfileYamlImportRequest,
+)
+
+router = APIRouter(prefix="/api/profiles", tags=["profiles"])
+
+
+@router.get("")
+def get_profiles(
+    ctx: AppContext = Depends(get_ctx),
+    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.profile_service.list_profiles()
+
+
+@router.get("/{profile_name}")
+def get_profile_detail(
+    profile_name: str,
+    ctx: AppContext = Depends(get_ctx),
+    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.profile_service.get_profile_detail(profile_name)
+
+
+@router.post("/create", status_code=201)
+def create_profile(
+    payload: CreateProfileRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("profile:create")),
+) -> dict[str, Any]:
+    return ctx.profile_service.create_profile(payload, current_user)
+
+
+@router.post("/learn", status_code=201)
+def learn_style_profile(
+    payload: LearnStyleRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("profile:create")),
+) -> dict[str, Any]:
+    return ctx.profile_service.learn_style_profile(payload, current_user)
+
+
+@router.get("/{profile_name}/integrity")
+def check_profile_integrity(
+    profile_name: str,
+    ctx: AppContext = Depends(get_ctx),
+    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.profile_service.check_integrity(profile_name)
+
+
+@router.get("/{profile_name}/yaml")
+def export_profile_as_yaml(
+    profile_name: str,
+    ctx: AppContext = Depends(get_ctx),
+    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.profile_service.export_yaml(profile_name)
+
+
+@router.post("/import-yaml", status_code=201)
+def import_profile_from_yaml(
+    payload: ProfileYamlImportRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("profile:create")),
+) -> dict[str, Any]:
+    return ctx.profile_service.import_yaml(payload, current_user)

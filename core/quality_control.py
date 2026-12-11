@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from core.schemas import EditingPlan, QualityReport
+from schemas.editing import EditingPlan
+from schemas.quality import QualityReport
 
 logger = logging.getLogger(__name__)
 

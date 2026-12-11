@@ -1,0 +1,59 @@
+"""Pydantic schemas for Authentication, JWT tokens, and RBAC user management."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class RegisterRequest(BaseModel):
+    """User registration payload (default role is always 'viewer')."""
+
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=6, max_length=72)
+
+
+class LoginRequest(BaseModel):
+    """Login payload accepting username or email."""
+
+    identifier: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=1, max_length=72)
+
+
+class UserPublic(BaseModel):
+    """Safe user representation exposed to clients (never contains password_hash)."""
+
+    id: int
+    username: str
+    email: str
+    full_name: str
+    role: Literal["viewer", "editor", "admin"]
+    is_active: bool
+    permissions: list[str] = Field(default_factory=list)
+    created_at: datetime
+    last_login_at: datetime | None = None
+
+
+class AuthTokenResponse(BaseModel):
+    """JWT access token response paired with the authenticated user."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserPublic
+
+
+class UpdateUserRoleRequest(BaseModel):
+    """Admin request to update a user's RBAC role."""
+
+    role: Literal["viewer", "editor", "admin"]
+
+
+class UpdateUserStatusRequest(BaseModel):
+    """Admin request to activate or deactivate a user account."""
+
+    is_active: bool

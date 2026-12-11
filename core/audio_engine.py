@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from core.schemas import AudioRules
+from schemas.profile import AudioRules
 
 logger = logging.getLogger(__name__)
 

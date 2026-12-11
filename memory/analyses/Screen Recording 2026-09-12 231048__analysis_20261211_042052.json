@@ -1,0 +1,103 @@
+{
+  "video_path": "D:\\Project\\AutomatedVideoEditingSystem\\input\\Screen Recording 2026-09-12 231048.mp4",
+  "analyzed_at": "2026-12-11T04:20:52.016492Z",
+  "metadata": {
+    "width": 1786,
+    "height": 574,
+    "fps": 30.0,
+    "duration_sec": 7.125,
+    "video_codec": "h264",
+    "pixel_format": "yuv420p",
+    "bitrate_bps": 2950864,
+    "audio_codec": "aac",
+    "audio_sample_rate": 48000,
+    "audio_channels": 2,
+    "has_audio": true,
+    "has_embedded_subtitles": false,
+    "embedded_subtitle_streams": [],
+    "aspect_ratio": "893:287",
+    "file_size_bytes": 2628229,
+    "probe_backend": "pyav"
+  },
+  "visual": {
+    "avg_brightness": 0.9429,
+    "std_brightness": 0.0004,
+    "avg_contrast": 0.1855,
+    "std_contrast": 0.0003,
+    "avg_saturation": 0.0124,
+    "std_saturation": 0.0001,
+    "dominant_colors": [
+      "#F5F6F6",
+      "#E8EAED",
+      "#FEFEFE",
+      "#DBDCDB",
+      "#C7C8C7"
+    ],
+    "color_tone_label": "neutral",
+    "camera_motion_level": "static",
+    "mean_motion_magnitude": 0.0111,
+    "zoom_events_count": 0,
+    "zoom_events_per_min": 0.0,
+    "zoom_timestamps": [],
+    "aspect_ratio": "893:287",
+    "sampled_frames": 18
+  },
+  "editing": {
+    "total_scenes": 1,
+    "scenes": [
+      {
+        "index": 1,
+        "start_sec": 0.0,
+        "end_sec": 7.125,
+        "duration_sec": 7.125
+      }
+    ],
+    "avg_shot_duration_sec": 7.125,
+    "min_shot_duration_sec": 7.125,
+    "max_shot_duration_sec": 7.125,
+    "cuts_per_minute": 0.0,
+    "detected_pacing_label": "slow"
+  },
+  "audio": {
+    "has_audio": true,
+    "duration_sec": 7.125,
+    "loudness_lufs": -70.0,
+    "peak_db": -140.0,
+    "rms_db": -140.0,
+    "estimated_bpm": 0.0,
+    "beat_timestamps": [],
+    "ducking_detected": false,
+    "ducking_strength_db": 0.0,
+    "fade_in_detected": false,
+    "fade_in_sec": 0.0,
+    "fade_out_detected": false,
+    "fade_out_sec": 0.0,
+    "silence_intervals": [
+      {
+        "start_sec": 0.0,
+        "end_sec": 7.125,
+        "duration_sec": 7.125
+      }
+    ],
+    "speech_ratio": 0.0,
+    "transcript_text": "",
+    "transcript_segments": [],
+    "words": [],
+    "asr_backend": "energy_vad_fallback",
+    "language": "unknown"
+  },
+  "subtitle": {
+    "has_embedded_subtitles": false,
+    "embedded_tracks": [],
+    "visual_text_detected": true,
+    "estimated_position": "top",
+    "margin_bottom_ratio": 0.78,
+    "highlight_colors": [
+      "#FFFFFF"
+    ],
+    "text_presence_ratio": 1.0,
+    "estimated_wps": 0.0,
+    "max_words_per_line_est": 4
+  },
+  "analysis_duration_sec": 291.83
+}

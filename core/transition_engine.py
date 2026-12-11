@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from core.schemas import TransitionRules
+from schemas.profile import TransitionRules
 
 logger = logging.getLogger(__name__)
 
