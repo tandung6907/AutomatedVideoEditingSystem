@@ -1,0 +1,19 @@
+{
+  "target_voice_lufs": -14.0,
+  "bgm_enabled": true,
+  "bgm_mood_tags": ["lofi", "upbeat", "starter"],
+  "bgm_base_volume_db": -20.0,
+  "ducking": {
+    "enabled": true,
+    "threshold_db": -30.0,
+    "reduction_db": -12.0,
+    "attack_ms": 70,
+    "release_ms": 260
+  },
+  "fade_in_ms": 300,
+  "fade_out_ms": 500,
+  "sfx_triggers": {
+    "on_hook_start": "soft_pop"
+  },
+  "sync_cuts_to_beat": false
+}

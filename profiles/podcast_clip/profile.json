@@ -1,0 +1,35 @@
+{
+  "profile_name": "podcast_clip",
+  "display_name": "Podcast Clip (9:16 Crisp Dialogue)",
+  "version": "1.0.0",
+  "description": "Phong cách trích đoạn Podcast / Talkshow 9:16: ưu tiên giữ trọn ý nói, phụ đề to rõ highlight từ khóa, giọng nói -14 LUFS và nhạc nền êm.",
+  "learned_from_sample_rules_only": true,
+  "default_aspect_ratio": "9:16",
+  "supported_aspect_ratios": ["9:16", "1:1", "16:9"],
+  "pacing": {
+    "cuts_per_minute_target": 18,
+    "avg_shot_duration_sec": 3.3,
+    "min_shot_duration_sec": 1.2,
+    "max_shot_duration_sec": 6.5,
+    "remove_silence": true,
+    "silence_threshold_db": -38.0,
+    "silence_min_duration_ms": 340,
+    "silence_padding_ms": 100
+  },
+  "structure": {
+    "hook_duration_sec": 3.5,
+    "hook_strategy": "strongest_quote_or_provocative_question",
+    "main_content_pattern_interrupt_sec": 6.0,
+    "ending_cta_duration_sec": 2.5
+  },
+  "broll_rules": {
+    "enabled": true,
+    "max_coverage_ratio": 0.2,
+    "trigger_on": ["metaphor", "statistic_or_metric"]
+  },
+  "retention_rules": [
+    "Khong cat ngang giua cum danh tu hoac cau noi cam xuc",
+    "Giu zoom 1.0 o doan noi cham cam xuc",
+    "To mau vang noi bat cac tu khoa chinh trong phu de"
+  ]
+}

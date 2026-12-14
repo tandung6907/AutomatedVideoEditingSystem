@@ -1,0 +1,10 @@
+{
+  "style_label": "podcast_studio_crisp",
+  "brightness": 0.02,
+  "contrast": 1.09,
+  "saturation": 1.06,
+  "gamma": 1.0,
+  "temperature_shift": 2,
+  "sharpen_amount": 0.2,
+  "lut_file": null
+}

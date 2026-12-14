@@ -1,0 +1,35 @@
+{
+  "profile_name": "youtube_longform",
+  "display_name": "YouTube Long-Form (16:9 Balanced)",
+  "version": "1.0.0",
+  "description": "Phong cách dựng video dài YouTube 16:9: nhịp cắt điềm tĩnh (~10 cuts/phút), giữ hơi thở tự nhiên, phụ đề gọn dưới màn hình và BGM nhẹ -22 dB.",
+  "learned_from_sample_rules_only": true,
+  "default_aspect_ratio": "16:9",
+  "supported_aspect_ratios": ["16:9", "9:16", "1:1"],
+  "pacing": {
+    "cuts_per_minute_target": 10,
+    "avg_shot_duration_sec": 6.0,
+    "min_shot_duration_sec": 2.0,
+    "max_shot_duration_sec": 14.0,
+    "remove_silence": true,
+    "silence_threshold_db": -40.0,
+    "silence_min_duration_ms": 480,
+    "silence_padding_ms": 120
+  },
+  "structure": {
+    "hook_duration_sec": 4.0,
+    "hook_strategy": "clear_promise_intro_without_abrupt_jump",
+    "main_content_pattern_interrupt_sec": 12.0,
+    "ending_cta_duration_sec": 4.0
+  },
+  "broll_rules": {
+    "enabled": true,
+    "max_coverage_ratio": 0.25,
+    "trigger_on": ["concept_explanation", "statistic_or_metric", "screen_demo"]
+  },
+  "retention_rules": [
+    "Giu nhip cat vua phai, tranh spam zoom o doan giai thich sau",
+    "Giu 120ms tho tu nhien giua cac cau noi",
+    "Chen B-roll minh hoa moi 12 giay o doan noi dai"
+  ]
+}

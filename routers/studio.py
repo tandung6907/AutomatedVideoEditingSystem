@@ -11,10 +11,15 @@ from routers.deps import AppContext, get_ctx, require_permission
 from schemas.analysis import AnalyzeVideoRequest
 from schemas.editing import (
     CreateEditingPlanRequest,
+    FullRenderRequest,
+    FullRenderResponse,
+    OneClickEditRequest,
+    OneClickEditResponse,
     RoughCutRenderRequest,
     RoughCutRenderResponse,
 )
 from schemas.memory import MemoryPreferenceRequest
+from schemas.quality import QualityInspectRequest
 
 router = APIRouter(prefix="/api", tags=["studio"])
 
@@ -79,3 +84,30 @@ def render_rough_cut_endpoint(
     current_user: UserModel = Depends(require_permission("export:test")),
 ) -> RoughCutRenderResponse:
     return ctx.studio_service.render_rough_cut(payload, current_user)
+
+
+@router.post("/editor/render", response_model=FullRenderResponse)
+def render_full_video_endpoint(
+    payload: FullRenderRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> FullRenderResponse:
+    return ctx.studio_service.render_full_video(payload, current_user)
+
+
+@router.post("/editor/one-click", response_model=OneClickEditResponse)
+def one_click_edit_endpoint(
+    payload: OneClickEditRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> OneClickEditResponse:
+    return ctx.studio_service.one_click_edit(payload, current_user)
+
+
+@router.post("/qc/inspect")
+def inspect_quality_endpoint(
+    payload: QualityInspectRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.studio_service.inspect_quality(payload, current_user)

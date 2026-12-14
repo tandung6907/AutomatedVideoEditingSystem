@@ -1,0 +1,10 @@
+{
+  "style_label": "warm_cinematic_balanced",
+  "brightness": 0.01,
+  "contrast": 1.06,
+  "saturation": 1.08,
+  "gamma": 1.0,
+  "temperature_shift": 3,
+  "sharpen_amount": 0.15,
+  "lut_file": null
+}

@@ -1,4 +1,4 @@
-"""Claude API client wrapper with retry, structured JSON parsing, and API key protection."""
+"""Claude API client wrapper with retry, structured JSON parsing, usage tracking, and API key redaction."""
 
 from __future__ import annotations
 
@@ -17,13 +17,22 @@ class ClaudeClientError(RuntimeError):
     """Raised when Claude API configuration or invocation fails."""
 
 
+def _redact_api_key(text: str, api_key: str) -> str:
+    """Ensure API keys never leak into exceptions or log strings."""
+    cleaned = str(text or "")
+    key = (api_key or "").strip()
+    if key and len(key) >= 6:
+        cleaned = cleaned.replace(key, "[REDACTED_API_KEY]")
+    cleaned = re.sub(r"sk-ant-[a-zA-Z0-9_-]{8,}", "[REDACTED_API_KEY]", cleaned)
+    return cleaned
+
+
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
     """Parse a JSON object from raw model output or fenced markdown blocks."""
     cleaned = raw_text.strip()
     if not cleaned:
         raise ClaudeClientError("Claude trả về nội dung rỗng.")
 
-    # Strip ```json ... ``` fences if present
     fence_match = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, flags=re.DOTALL | re.IGNORECASE)
     if fence_match:
         cleaned = fence_match.group(1).strip()
@@ -35,7 +44,6 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         pass
 
-    # Fallback: locate outermost braces
     first = cleaned.find("{")
     last = cleaned.rfind("}")
     if first != -1 and last > first:
@@ -50,7 +58,7 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
 
 
 class ClaudeClient:
-    """Thin, safe wrapper around the Anthropic Python SDK with retry & usage tracking."""
+    """Thin, safe wrapper around the Anthropic Python SDK with retry, usage tracking, and redaction."""
 
     def __init__(
         self,
@@ -60,11 +68,25 @@ class ClaudeClient:
         self.settings = settings or get_settings()
         self._client_factory = client_factory
         self.last_usage: dict[str, Any] = {}
+        self._usage_totals: dict[str, Any] = {
+            "requests": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_latency_ms": 0.0,
+        }
 
     def is_configured(self) -> bool:
         """Return True if a non-placeholder API key is present."""
         key = self.settings.anthropic_api_key.strip()
         return bool(key) and key != "your_anthropic_api_key_here"
+
+    def get_usage_summary(self) -> dict[str, Any]:
+        """Return cumulative Claude API token and latency metrics."""
+        return {
+            **self._usage_totals,
+            "total_latency_ms": round(float(self._usage_totals["total_latency_ms"]), 2),
+            "last_usage": dict(self.last_usage),
+        }
 
     def _build_anthropic_client(self) -> Any:
         if self._client_factory is not None:
@@ -113,17 +135,23 @@ class ClaudeClient:
 
                 parsed = _extract_json_object("\n".join(text_parts))
                 usage = getattr(response, "usage", None)
+                in_tokens = int(getattr(usage, "input_tokens", 0) or 0) if usage else 0
+                out_tokens = int(getattr(usage, "output_tokens", 0) or 0) if usage else 0
                 self.last_usage = {
                     "model": self.settings.claude_model,
-                    "input_tokens": getattr(usage, "input_tokens", 0) if usage else 0,
-                    "output_tokens": getattr(usage, "output_tokens", 0) if usage else 0,
+                    "input_tokens": in_tokens,
+                    "output_tokens": out_tokens,
                     "latency_ms": latency_ms,
                 }
+                self._usage_totals["requests"] += 1
+                self._usage_totals["input_tokens"] += in_tokens
+                self._usage_totals["output_tokens"] += out_tokens
+                self._usage_totals["total_latency_ms"] += latency_ms
                 logger.info(
                     "Claude structured JSON ok (model=%s, in=%s, out=%s, latency=%.1fms)",
                     self.settings.claude_model,
-                    self.last_usage["input_tokens"],
-                    self.last_usage["output_tokens"],
+                    in_tokens,
+                    out_tokens,
                     latency_ms,
                 )
                 return parsed
@@ -148,4 +176,5 @@ class ClaudeClient:
                     )
                     time.sleep(delay)
 
-        raise ClaudeClientError(f"Gọi Claude API thất bại sau {max_retries} lần thử: {last_error}")
+        safe_err = _redact_api_key(str(last_error or "Unknown error"), self.settings.anthropic_api_key)
+        raise ClaudeClientError(f"Gọi Claude API thất bại sau {max_retries} lần thử: {safe_err}")

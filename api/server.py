@@ -21,6 +21,7 @@ from core.auth import ensure_default_admin
 from core.database import DatabaseManager
 from core.editing_planner import EditingPlanner
 from core.export_manager import ExportManager
+from core.quality_control import QualityControlEngine
 from core.rate_limiter import RateLimiter
 from core.style_learner import StyleLearner
 from core.video_analyzer import VideoAnalyzer
@@ -29,6 +30,7 @@ from memory.memory_store import MemoryStore
 from routers import (
     admin_router,
     auth_router,
+    jobs_router,
     pages_router,
     profiles_router,
     studio_router,
@@ -37,6 +39,7 @@ from routers import (
 from routers.deps import AppContext
 from services import (
     AuthService,
+    JobService,
     MemoryService,
     ProfileService,
     ServiceError,
@@ -61,6 +64,7 @@ def create_app() -> FastAPI:
     style_learner = StyleLearner(claude_client=claude_client, settings=settings)
     editing_planner = EditingPlanner(claude_client=claude_client, settings=settings)
     video_editor = VideoEditor(settings=settings)
+    quality_control = QualityControlEngine(settings=settings, analyzer=video_analyzer)
 
     auth_service = AuthService(db=db, settings=settings)
     workspace_service = WorkspaceService(
@@ -89,6 +93,18 @@ def create_app() -> FastAPI:
         video_analyzer=video_analyzer,
         editing_planner=editing_planner,
         video_editor=video_editor,
+        quality_control=quality_control,
+    )
+    job_service = JobService(
+        settings=settings,
+        db=db,
+        export_manager=export_manager,
+        workspace_service=workspace_service,
+        profile_service=profile_service,
+        video_analyzer=video_analyzer,
+        editing_planner=editing_planner,
+        video_editor=video_editor,
+        quality_control=quality_control,
     )
 
     app = FastAPI(
@@ -110,6 +126,7 @@ def create_app() -> FastAPI:
         profile_service=profile_service,
         memory_service=memory_service,
         studio_service=studio_service,
+        job_service=job_service,
     )
 
     @app.exception_handler(ServiceError)
@@ -144,6 +161,7 @@ def create_app() -> FastAPI:
     app.include_router(profiles_router)
     app.include_router(workspace_router)
     app.include_router(studio_router)
+    app.include_router(jobs_router)
 
     return app
 

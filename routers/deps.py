@@ -18,6 +18,7 @@ from memory.memory_store import MemoryStore
 from models import UserModel
 from services import (
     AuthService,
+    JobService,
     MemoryService,
     ProfileService,
     StudioService,
@@ -44,6 +45,7 @@ class AppContext:
     profile_service: ProfileService
     memory_service: MemoryService
     studio_service: StudioService
+    job_service: JobService | None = None
 
 
 def get_ctx(request: Request) -> AppContext:

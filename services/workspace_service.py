@@ -11,6 +11,7 @@ from claude_integration.claude_client import ClaudeClient
 from config.settings import Settings
 from core.database import DatabaseManager
 from core.export_manager import ExportManager, ExportManagerError
+from core.folder_dialog import FolderDialogError, open_native_folder_dialog
 from core.media_tools import get_ai_engine_capabilities, get_media_tools_status
 from models import UserModel
 from schemas.export import ExportConfigRequest, ExportConfigResponse, ExportTestResponse
@@ -266,6 +267,34 @@ class WorkspaceService:
             writable=self.export_manager.is_dir_writable(saved_dir),
             source=source,
         )
+
+    def browse_export_dir(self, current_user: UserModel) -> dict[str, Any]:
+        """Open native OS folder picker on local server and persist chosen export folder."""
+        current_cfg = self.get_export_dir_config()
+        try:
+            chosen = open_native_folder_dialog(
+                initial_dir=current_cfg.export_dir,
+                title="Chọn thư mục tự động lưu video (VideoAI Studio)",
+            )
+        except FolderDialogError as exc:
+            raise ServiceError(400, str(exc)) from exc
+
+        if not chosen:
+            return {
+                "status": "cancelled",
+                "cancelled": True,
+                "config": current_cfg.model_dump(mode="json"),
+            }
+
+        updated = self.update_export_dir_config(
+            ExportConfigRequest(export_dir=chosen, create_if_missing=True),
+            current_user,
+        )
+        return {
+            "status": "selected",
+            "cancelled": False,
+            "config": updated.model_dump(mode="json"),
+        }
 
     def run_export_test(self, current_user: UserModel) -> ExportTestResponse:
         try:

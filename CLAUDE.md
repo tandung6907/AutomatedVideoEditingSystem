@@ -10,33 +10,40 @@
 AutomatedVideoEditingSystem/
 ├── CLAUDE.md                 # Tài liệu vận hành cho Claude Code (file này)
 ├── main.py                   # Entry point khởi chạy Web Backend (FastAPI) & giao diện
-├── requirements.txt          # Thư viện Python 3.11+
+├── requirements.txt          # Thư viện đầy đủ (AI/CV/FFmpeg/MCP)
+├── requirements-web.txt      # Thư viện nhẹ cho Cloud Web Deploy (Render Free + Neon)
 ├── .env.example              # Mẫu biến môi trường (API keys, GPU, đường dẫn lưu máy)
-├── api/server.py             # FastAPI REST API + phục vụ Web Dashboard FE
-├── frontend/                 # Giao diện Web (index.html, styles.css, app.js)
+├── api/server.py             # FastAPI app factory
+├── routers/                  # Modular FastAPI routers (auth, admin, profiles, workspace, studio, jobs)
+├── services/                 # Per-user isolated business services
+├── schemas/                  # Pydantic v2 models (profile, analysis, editing, quality, jobs, export)
+├── models/                   # SQLAlchemy ORM models (User, AuditLog, EditingVideo, ExportedVideo)
+├── frontend/                 # Web Dashboard (index.html, styles.css, app.js)
 ├── config/settings.py        # Quản lý cấu hình & runtime_config.json
 ├── core/
-│   ├── schemas.py            # Pydantic models (EditingProfile, EditingPlan, QCReport...)
-│   ├── video_analyzer.py     # Phân tích Visual, Editing, Audio, Subtitle
-│   ├── style_learner.py      # One-Time Style Learning -> 5-file Editing Profile
-│   ├── editing_planner.py    # Lập EditingPlan từ Profile + nội dung video mới
-│   ├── video_editor.py       # Pipeline dựng video bằng FFmpeg / MoviePy / OpenCV
-│   ├── subtitle_engine.py    # ASR + tạo phụ đề đồng bộ giọng nói (.ass/.srt)
-│   ├── audio_engine.py       # BGM, SFX, Audio Ducking, Fade, Beat Sync
-│   ├── transition_engine.py  # Chuyển cảnh, zoom, camera motion
-│   ├── quality_control.py    # Kiểm tra chất lượng, Preview, Backup/Rollback
-│   └── export_manager.py     # Tự động lưu video đầu ra về thư mục máy tính (atomic)
+│   ├── video_analyzer.py     # Phân tích Visual, Editing, Audio, Subtitle (FFprobe/PyAV, OpenCV, Whisper)
+│   ├── style_learner.py      # One-Time Style Learning -> 5-file Editing Profile + Backup/Rollback
+│   ├── editing_planner.py    # Lập EditingPlan thích ứng (Hook–Main–Ending)
+│   ├── subtitle_engine.py    # Remap timeline + sinh file ASS + keyword highlight + pop-in/karaoke
+│   ├── audio_engine.py       # Loudnorm + BGM sidechain ducking + SFX + fade + limiter + beat sync
+│   ├── transition_engine.py  # Hard cut / xfade + acrossfade đồng bộ + anti-spam khi nói chậm
+│   ├── color_broll_engine.py # Color grading (eq, colorbalance, unsharp, lut3d) + B-roll overlay
+│   ├── hardware_accel.py     # Auto-detect NVENC / VideoToolbox / QSV / AMF -> fallback CPU libx264
+│   ├── video_editor.py       # Pipeline dựng video rough-cut & full multi-layer single-pass FFmpeg
+│   ├── quality_control.py    # Kiểm tra chất lượng 8 hạng mục (QC) + sync <= 150ms
+│   ├── auto_repair.py        # Safe Auto-Fix loop (tối đa 2 lần sửa an toàn)
+│   ├── job_manager.py        # Batch processor & Checkpoint/Resume trong memory/jobs/
+│   ├── performance.py        # Adaptive OpenCV sampling cho 4K/video dài & dọn dẹp file tạm
+│   └── export_manager.py     # Tự động lưu video + .qc_report.json atomic về máy tính
 ├── claude_integration/
-│   ├── claude_client.py      # Giao tiếp chuẩn hóa với Claude API
-│   └── mcp_server.py         # MCP Server expose các tools cho Claude Code
+│   ├── claude_client.py      # Wrapper Anthropic SDK (retry, JSON parsing, usage tracking, redact key)
+│   └── mcp_server.py         # MCP Server (`mcp` v2 MCPServer / v1 FastMCP) expose 10 tools
 ├── profiles/                 # Nơi lưu các Editing Profile tái sử dụng
-├── input/                    # Thư mục đặt video đầu vào cần dựng
+├── input/                    # Thư mục đặt video đầu vào cần dựng (tuyệt đối không sửa/xóa gốc)
 ├── output/                   # Thư mục output mặc định nội bộ
-├── assets/                   # BGM, SFX, Fonts, B-roll
-├── memory/                   # Persistent Memory (preferences, job checkpoints)
-├── templates/                # Mẫu prompt / preset cấu hình
-├── docs/                     # SRS.md & TASK_BREAKDOWN_10_DAYS.md
-└── tests/                    # Unit & Integration tests (pytest)
+├── assets/                   # BGM (assets/bgm/), SFX (assets/sfx/), Fonts (assets/fonts/), B-roll (assets/broll/)
+├── memory/                   # Persistent Memory (preferences, run_history, analyses, plans, jobs)
+└── tests/                    # Bộ kiểm thử phân chia theo thư mục chức năng (engines, pipeline, quality, integration, e2e)
 ```
 
 ---
@@ -47,42 +54,65 @@ AutomatedVideoEditingSystem/
    - Khi học từ video mẫu, **tuyệt đối không** lưu lời thoại, nội dung cụ thể hay tên file cứng của video mẫu vào `profiles/<name>/`.
    - Chỉ lưu các quy tắc có thể tái sử dụng (nhịp cắt, thông số màu, quy tắc subtitle, ngưỡng ducking, cấu trúc Hook/Main/Ending).
 2. **One-Time Learning:**
-   - Nếu `profiles/<profile_name>/` đã tồn tại, hãy nạp trực tiếp từ đĩa qua `style_learner.load_profile()`.
-   - **Không** phân tích lại video mẫu ở những lần edit sau, trừ khi người dùng yêu cầu cập nhật profile rõ ràng.
+   - Nếu `profiles/<profile_name>/` đã tồn tại, hãy nạp trực tiếp từ đĩa qua `load_profile()` hoặc MCP tool `get_editing_profile`.
+   - **Không** phân tích lại video mẫu ở những lần edit sau, trừ khi người dùng yêu cầu cập nhật profile rõ ràng (`overwrite=True`, hệ thống sẽ tự backup vào `_backups/`).
 3. **Không tự động ghi đè file gốc:**
    - Không bao giờ sửa trực tiếp hoặc xóa file trong `input/`.
-   - Luôn tạo bản sao lưu trước khi ghi đè profile và dùng `export_manager.py` để ghi file đầu ra theo cơ chế atomic + chống trùng tên.
-4. **Bảo mật API Keys:**
-   - Không đọc/in `ANTHROPIC_API_KEY` ra log hoặc trả về qua HTTP response.
+   - Luôn tạo bản sao lưu trước khi ghi đè profile và dùng `export_manager.py` để ghi file đầu ra theo cơ chế atomic + chống trùng tên (`_v2`, `_v3`...).
+4. **Bảo mật API Keys & Multi-User Cloud Boot:**
+   - Không đọc/in `ANTHROPIC_API_KEY` ra log hoặc trả về qua HTTP/MCP response.
+   - `api/server.py` và `create_app()` không được import nặng (`cv2`, `av`, `numpy`, `librosa`, `faster_whisper`, `torch`, `mcp`) ở top-level để đảm bảo deploy cloud nhẹ.
 5. **Tự động lưu về thư mục máy tính:**
-   - Sau khi render và vượt qua Quality Control, luôn gọi `export_manager` để lưu thành phẩm vào thư mục đích đã cấu hình (`AUTO_EXPORT_DIR` trong `.env` hoặc `config/runtime_config.json`).
+   - Sau khi render và vượt qua Quality Control, luôn gọi `export_manager.export_with_qc_report()` để lưu thành phẩm `.mp4` + `.qc_report.json` vào `AUTO_EXPORT_DIR`.
 
 ---
 
-## 3. Lệnh chạy nhanh
+## 3. Playbook vận hành cho Claude Code (MCP Server)
+
+### Danh sách MCP Tools (`claude_integration/mcp_server.py`)
+| Tool | Chức năng |
+| :--- | :--- |
+| `list_editing_profiles` | Liệt kê toàn bộ Profile 5 file hiện có |
+| `get_editing_profile` | Đọc chi tiết 5 file quy tắc của 1 Profile |
+| `analyze_sample_video` | Phân tích 4 phần (Visual, Editing, Audio, Subtitle) |
+| `learn_style_profile` | Học phong cách 1 lần từ video mẫu -> lưu Profile 5 file |
+| `plan_video_edit` | Lập `EditingPlan` thích ứng (tự đọc `memory/preferences.json`) |
+| `render_video` | Render full pipeline + Safe Auto-Fix + QC + Auto-Export |
+| `run_quality_control` | Chạy kiểm tra chất lượng 8 hạng mục trên file `.mp4` |
+| `configure_export_dir` | Đặt & kiểm tra quyền ghi thư mục xuất file trên máy tính |
+| `run_batch_jobs` | Xử lý hàng loạt video trong `input/` với checkpoint |
+| `get_job_status` | Kiểm tra tiến độ / trạng thái lỗi của các job checkpoint |
+
+### Quy trình chuẩn khi dựng video mới
+1. Gọi `list_editing_profiles` để chọn Profile phù hợp (mặc định `sample_viral_tiktok`).
+2. Đọc `memory/preferences.json` (tự động thực hiện trong `plan_video_edit`) để áp dụng quy tắc tinh chỉnh từ người dùng.
+3. Gọi `plan_video_edit(input_video_path, profile_name, target_aspect_ratio)` để sinh `EditingPlan`.
+4. Nếu người dùng muốn xem nhanh, gọi `render_video(..., preview=True)`; khi chốt xuất final gọi `render_video(..., preview=False, auto_export=True, auto_repair=True)`.
+5. Nếu xử lý nhiều video, dùng `run_batch_jobs` và theo dõi/khôi phục qua `get_job_status`.
+
+---
+
+## 4. Quy trình xử lý lỗi an toàn (Safe Auto-Fix) & Sự cố phổ biến
+
+Khi `quality_control.py` phát hiện lỗi không nghiêm trọng, `AutoRepairRunner` sẽ thử tối đa **2 lần**:
+- **Subtitle tràn lề / chồng lấn (`subtitle_presence_format`):** Giảm `font_scale` 10% (`* 0.90`) và siết `max_words_per_line` xuống 1 đơn vị rồi render lại.
+- **Âm thanh bị clipping (`audio_loudness_clipping`, peak >= -0.1 dBFS):** Giảm `bgm_gain_adjust_db` thêm `-3.0 dB` và bật `alimiter` trong `audio_engine.py`.
+- **Lệch đồng bộ Voice–Subtitle (`voice_subtitle_sync`, > 150ms):** Bù trừ `subtitle_offset_sec` theo `sync_drift_sec` rồi render lại.
+- **Lỗi nghiêm trọng / thiếu môi trường (thiếu FFmpeg, file input không tồn tại, sai đường dẫn Auto-Export):** Dừng ngay lập tức, giữ nguyên checkpoint và file gốc, trả thông báo lỗi rõ ràng.
+
+---
+
+## 5. Lệnh chạy nhanh
 
 - **Khởi chạy Web Dashboard (FE + BE):**
   ```bash
   python main.py
   ```
-  Truy cập: `http://127.0.0.1:8000` (API Docs: `http://127.0.0.1:8000/docs`).
-
-- **Chạy kiểm thử:**
+- **Chạy toàn bộ kiểm thử:**
   ```bash
   pytest tests -v
   ```
-
 - **Chạy MCP Server cho Claude Code:**
   ```bash
   python -m claude_integration.mcp_server
   ```
-
----
-
-## 4. Quy trình xử lý lỗi an toàn (Safe Auto-Fix)
-
-Khi `quality_control.py` phát hiện lỗi không nghiêm trọng:
-- **Subtitle tràn lề / chồng lấn:** Giảm `font_size` 10% hoặc siết `max_words_per_line` trong `EditingPlan` rồi render lại.
-- **Âm thanh bị clipping (> 0 dBFS):** Giảm `bgm_volume_db` thêm -3 dB và bật limiter trong `audio_engine.py`.
-- **Lệch đồng bộ Voice–Subtitle (> 150ms):** Căn chỉnh lại offset trong `subtitle_engine.py` theo word timestamps.
-- Nếu thất bại quá 2 lần hoặc lỗi phần cứng/thiếu FFmpeg, dừng pipeline, giữ nguyên file backup và báo cáo chi tiết cho người dùng.

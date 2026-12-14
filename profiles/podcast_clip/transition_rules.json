@@ -1,0 +1,27 @@
+{
+  "primary_cut_style": "hard_cut",
+  "allowed_transitions": [
+    {
+      "type": "hard_cut",
+      "weight": 0.7,
+      "duration_ms": 0
+    },
+    {
+      "type": "zoom_punch",
+      "weight": 0.25,
+      "duration_ms": 160,
+      "scale_factor": 1.1
+    },
+    {
+      "type": "crossfade",
+      "weight": 0.05,
+      "duration_ms": 180
+    }
+  ],
+  "camera_movement": {
+    "dynamic_reframe": true,
+    "subtle_ken_burns_zoom": false,
+    "zoom_range": [1.0, 1.1]
+  },
+  "cut_on_beat": false
+}

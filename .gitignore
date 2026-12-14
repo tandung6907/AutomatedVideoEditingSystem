@@ -13,6 +13,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+.coverage
 .mypy_cache/
 .ruff_cache/
 .venv/
@@ -23,10 +24,20 @@ env/
 input/*.mp4
 input/*.mov
 input/*.mkv
+input/user_*/
 output/*.mp4
 output/*.mov
 output/*.txt
+output/*.qc_report.json
+output/*.ass
+output/user_*/
+memory/user_*/
+profiles/users/
+docs/~$*
 
 # OS files
 .DS_Store
 Thumbs.db
+
+# Microsoft Word temporary files
+~$*.docx

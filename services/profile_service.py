@@ -12,8 +12,10 @@ from core.style_learner import (
     StyleLearner,
     export_profile_yaml,
     import_profile_yaml,
+    list_profile_backups,
     list_profiles as scan_profiles_dir,
     load_profile,
+    rollback_profile,
     save_profile,
     validate_profile_integrity,
 )
@@ -236,5 +238,43 @@ class ProfileService:
         return {
             "status": "imported",
             "profile_dir": str(saved_dir),
+            "profile": profile.model_dump(mode="json"),
+        }
+
+    def list_backups(self, profile_name: str, current_user: UserModel) -> dict[str, Any]:
+        safe_name = Path(profile_name).name
+        user_dir = self.workspace_service.user_profiles_dir(current_user)
+        backups = list_profile_backups(user_dir, safe_name)
+        return {
+            "profile_name": safe_name,
+            "count": len(backups),
+            "backups": backups,
+        }
+
+    def rollback_profile_version(
+        self, profile_name: str, backup_name: str, current_user: UserModel
+    ) -> dict[str, Any]:
+        safe_name = Path(profile_name).name
+        user_dir = self.workspace_service.user_profiles_dir(current_user)
+        try:
+            restored_dir = rollback_profile(user_dir, safe_name, backup_name)
+            profile = load_profile(user_dir, safe_name)
+        except ProfileNotFoundError as exc:
+            raise ServiceError(404, str(exc)) from exc
+        except Exception as exc:
+            raise ServiceError(400, f"Rollback profile thất bại: {exc}") from exc
+
+        with self.db.session_scope() as session:
+            self.db.log_activity(
+                session,
+                current_user.id,
+                current_user.username,
+                "profile_rollback",
+                f"Khôi phục profile '{safe_name}' từ backup '{backup_name}'.",
+            )
+        return {
+            "status": "rolled_back",
+            "profile_dir": str(restored_dir),
+            "backup_name": Path(backup_name).name,
             "profile": profile.model_dump(mode="json"),
         }

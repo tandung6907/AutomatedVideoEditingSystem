@@ -24,6 +24,10 @@ from schemas.auth import (
 from schemas.editing import (
     CreateEditingPlanRequest,
     EditingPlan,
+    FullRenderRequest,
+    FullRenderResponse,
+    OneClickEditRequest,
+    OneClickEditResponse,
     RoughCutRenderRequest,
     RoughCutRenderResponse,
     TimelineSegment,
@@ -35,6 +39,13 @@ from schemas.export import (
     HealthResponse,
     PingRequest,
     PingResponse,
+)
+from schemas.jobs import (
+    BatchRunRequest,
+    BatchRunResponse,
+    JobCheckpoint,
+    JobListResponse,
+    JobStageName,
 )
 from schemas.memory import MemoryPreferenceRequest
 from schemas.profile import (
@@ -49,7 +60,7 @@ from schemas.profile import (
     TransitionRules,
     VisualStyle,
 )
-from schemas.quality import QualityCheckItem, QualityReport
+from schemas.quality import QualityCheckItem, QualityInspectRequest, QualityReport
 from schemas.video import EditingVideoCreateRequest, ExportedVideoCreateRequest
 
 __all__ = [
@@ -57,6 +68,8 @@ __all__ = [
     "AudioAnalysisMetrics",
     "AudioRules",
     "AuthTokenResponse",
+    "BatchRunRequest",
+    "BatchRunResponse",
     "ColorGradingRules",
     "CreateEditingPlanRequest",
     "CreateProfileRequest",
@@ -69,14 +82,22 @@ __all__ = [
     "ExportConfigResponse",
     "ExportTestResponse",
     "ExportedVideoCreateRequest",
+    "FullRenderRequest",
+    "FullRenderResponse",
     "HealthResponse",
+    "JobCheckpoint",
+    "JobListResponse",
+    "JobStageName",
     "LearnStyleRequest",
     "LoginRequest",
     "MemoryPreferenceRequest",
+    "OneClickEditRequest",
+    "OneClickEditResponse",
     "PingRequest",
     "PingResponse",
     "ProfileYamlImportRequest",
     "QualityCheckItem",
+    "QualityInspectRequest",
     "QualityReport",
     "RegisterRequest",
     "RoughCutRenderRequest",

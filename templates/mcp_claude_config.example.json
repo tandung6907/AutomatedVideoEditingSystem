@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "video-ai-editor": {
+      "command": "python",
+      "args": ["-m", "claude_integration.mcp_server"],
+      "cwd": "D:/Project/AutomatedVideoEditingSystem",
+      "env": {
+        "PYTHONPATH": "D:/Project/AutomatedVideoEditingSystem"
+      }
+    }
+  }
+}

@@ -29,6 +29,8 @@ let targetAspectRatio = "9:16";
 let lastAnalysisData = null;
 let lastEditingPlan = null;
 let selectedSegmentId = null;
+let userLocalDirHandle = null;
+let lastQcReport = null;
 
 const ALL_PERMISSION_LABELS = {
   "dashboard:view": "Xem Studio & Media",
@@ -98,7 +100,14 @@ const els = {
   createProfileStatus: document.getElementById("create-profile-status"),
   btnCheckProfileIntegrity: document.getElementById("btn-check-profile-integrity"),
   btnExportProfileYaml: document.getElementById("btn-export-profile-yaml"),
+  btnListProfileBackups: document.getElementById("btn-list-profile-backups"),
+  profileBackupSelect: document.getElementById("profile-backup-select"),
+  btnRollbackProfile: document.getElementById("btn-rollback-profile"),
   profileDetailOutput: document.getElementById("profile-detail-output"),
+  studioDiagnosticsBanner: document.getElementById("studio-diagnostics-banner"),
+  btnRunBatch: document.getElementById("btn-run-batch"),
+  btnReloadJobs: document.getElementById("btn-reload-jobs"),
+  jobsList: document.getElementById("jobs-list"),
   btnReloadMemory: document.getElementById("btn-reload-memory"),
   memoryPrefForm: document.getElementById("memory-pref-form"),
   memoryPrefText: document.getElementById("memory-pref-text"),
@@ -109,8 +118,13 @@ const els = {
   exportConfigLockNote: document.getElementById("export-config-lock-note"),
   exportDirForm: document.getElementById("export-dir-form"),
   exportDirInput: document.getElementById("export-dir-input"),
+  btnBrowseServerExportDir: document.getElementById("btn-browse-server-export-dir"),
   btnSaveExportDir: document.getElementById("btn-save-export-dir"),
   btnTestExport: document.getElementById("btn-test-export"),
+  btnPickUserFolder: document.getElementById("btn-pick-user-folder"),
+  userLocalFolderBadge: document.getElementById("user-local-folder-badge"),
+  chkAutoSaveBrowserFolder: document.getElementById("chk-auto-save-browser-folder"),
+  btnSaveRenderedToFolder: document.getElementById("btn-save-rendered-to-folder"),
   exportExistsBadge: document.getElementById("export-exists-badge"),
   exportWritableBadge: document.getElementById("export-writable-badge"),
   exportSourceBadge: document.getElementById("export-source-badge"),
@@ -135,6 +149,18 @@ const els = {
   btnCreatePlan: document.getElementById("btn-create-plan"),
   chkRoughcutPreview: document.getElementById("chk-roughcut-preview"),
   chkRoughcutExport: document.getElementById("chk-roughcut-export"),
+  chkFullSubtitles: document.getElementById("chk-full-subtitles"),
+  chkFullAudio: document.getElementById("chk-full-audio"),
+  chkFullColor: document.getElementById("chk-full-color"),
+  chkFullRepair: document.getElementById("chk-full-repair"),
+  btnOneClickEdit: document.getElementById("btn-one-click-edit"),
+  jobProgressBox: document.getElementById("job-progress-box"),
+  jobProgressLabel: document.getElementById("job-progress-label"),
+  jobProgressPct: document.getElementById("job-progress-pct"),
+  jobProgressBar: document.getElementById("job-progress-bar"),
+  qcScoreBadge: document.getElementById("qc-score-badge"),
+  qcChecksList: document.getElementById("qc-checks-list"),
+  btnRunQc: document.getElementById("btn-run-qc"),
   segmentInspector: document.getElementById("segment-inspector"),
   profileRulesGlance: document.getElementById("profile-rules-glance"),
   btnTimelinePlay: document.getElementById("btn-timeline-play"),
@@ -221,11 +247,12 @@ function switchRailTab(tabName) {
   document.querySelectorAll("[data-rail-tab]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.railTab === tabName);
   });
-  ["media", "analyze", "styles", "memory", "export", "admin"].forEach((name) => {
+  ["media", "analyze", "styles", "memory", "export", "jobs", "admin"].forEach((name) => {
     const panel = document.getElementById(`drawer-${name}`);
     if (panel) panel.classList.toggle("hidden", name !== tabName);
   });
   if (tabName === "memory") loadPersistentMemory();
+  if (tabName === "jobs") loadBatchJobs();
   if (tabName === "admin" && hasPerm("users:manage")) loadAdminData();
 }
 
@@ -310,6 +337,9 @@ function applyRbacUi() {
   els.btnCreatePlan.disabled = !canOperate;
   els.btnRenderTop.disabled = !canOperate || !lastEditingPlan;
   els.btnRenderSide.disabled = !canOperate || !lastEditingPlan;
+  if (els.btnOneClickEdit) els.btnOneClickEdit.disabled = !canOperate;
+  if (els.btnRunBatch) els.btnRunBatch.disabled = !canOperate;
+  if (els.btnRollbackProfile) els.btnRollbackProfile.disabled = !canCreateProfile;
 
   els.btnLearnStyle.disabled = !canCreateProfile;
   els.btnCreateProfile.disabled = !canCreateProfile;
@@ -317,6 +347,7 @@ function applyRbacUi() {
 
   els.exportConfigLockNote.classList.toggle("hidden", canConfigExport);
   els.exportDirInput.disabled = !canConfigExport;
+  if (els.btnBrowseServerExportDir) els.btnBrowseServerExportDir.disabled = !canConfigExport;
   els.btnSaveExportDir.disabled = !canConfigExport;
   els.btnTestExport.disabled = !canOperate;
 
@@ -448,22 +479,33 @@ function renderMediaLists() {
     ? uniqueOut
         .map(
           (f) => `
-        <button type="button" class="media-card" data-out-path="${escapeHtml(f.path)}">
+        <div class="media-card" data-out-path="${escapeHtml(f.path)}">
           <div class="card-main">
             <div class="card-title">${escapeHtml(f.name)}</div>
             <div class="card-sub">${escapeHtml(formatBytes(f.size_bytes))}</div>
           </div>
-          <span class="chip ok">Xem</span>
-        </button>`
+          <div class="btn-row">
+            <button type="button" class="btn btn-ghost btn-xs btn-play-out" data-out-path="${escapeHtml(f.path)}">Xem</button>
+            <button type="button" class="btn btn-soft btn-xs btn-save-out" data-out-path="${escapeHtml(f.path)}" data-out-name="${escapeHtml(f.name)}">Lưu máy</button>
+          </div>
+        </div>`
         )
         .join("")
     : '<p class="muted-sm">Chưa có video thành phẩm nào.</p>';
 
-  els.mediaOutputList.querySelectorAll(".media-card").forEach((btn) => {
+  els.mediaOutputList.querySelectorAll(".btn-play-out").forEach((btn) => {
     btn.addEventListener("click", () => {
       renderedVideoPath = btn.dataset.outPath;
       els.btnViewRendered.disabled = false;
+      if (els.btnRunQc) els.btnRunQc.disabled = false;
+      if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
       loadVideoIntoPlayer(renderedVideoPath, "rendered");
+    });
+  });
+
+  els.mediaOutputList.querySelectorAll(".btn-save-out").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      saveArtifactToUserLocalFolder(btn.dataset.outPath, btn.dataset.outName, null);
     });
   });
 }
@@ -472,6 +514,7 @@ async function loadWorkspaceFiles() {
   try {
     const { data } = await apiFetch("/api/workspace/files");
     workspaceCache = data;
+    updateDiagnosticsBanner(data);
     if (data.capabilities && data.capabilities.video_processing_ready === false && els.studioAnalyzeStatus) {
       els.studioAnalyzeStatus.textContent =
         "Đang chạy trên Cloud Web nhẹ (Render Free) — hỗ trợ quản lý media, profiles & phát video; xử lý FFmpeg/OpenCV chạy tại máy local.";
@@ -911,27 +954,482 @@ async function renderRoughCut() {
     showToast("Hãy lập kế hoạch AI trước khi xuất video.", "err");
     return;
   }
+  const useSubtitles = Boolean(els.chkFullSubtitles?.checked ?? true);
+  const useAudioMix = Boolean(els.chkFullAudio?.checked ?? true);
+  const useColorTrans = Boolean(els.chkFullColor?.checked ?? true);
+  const isRoughCutOnly = !useSubtitles && !useAudioMix && !useColorTrans;
+  const endpoint = isRoughCutOnly ? "/api/editor/rough-cut" : "/api/editor/render";
+  const bodyPayload = isRoughCutOnly
+    ? {
+        plan: lastEditingPlan,
+        preview: Boolean(els.chkRoughcutPreview?.checked),
+        auto_export: Boolean(els.chkRoughcutExport?.checked),
+      }
+    : {
+        plan: lastEditingPlan,
+        preview: Boolean(els.chkRoughcutPreview?.checked),
+        auto_export: Boolean(els.chkRoughcutExport?.checked),
+        enable_subtitles: useSubtitles,
+        enable_audio_mix: useAudioMix,
+        enable_color_grading: useColorTrans,
+        enable_transitions: useColorTrans,
+        enable_broll: useColorTrans,
+        auto_repair: Boolean(els.chkFullRepair?.checked ?? true),
+      };
+
   showToast("Đang dựng & xuất video bằng FFmpeg...", "info");
   try {
     const { data } = await apiFetch(
-      "/api/editor/rough-cut",
+      endpoint,
       {
         method: "POST",
-        body: JSON.stringify({
-          plan: lastEditingPlan,
-          preview: Boolean(els.chkRoughcutPreview?.checked),
-          auto_export: Boolean(els.chkRoughcutExport?.checked),
-        }),
+        body: JSON.stringify(bodyPayload),
       },
-      { timeoutMs: 180000 }
+      { timeoutMs: 300000 }
     );
     renderedVideoPath = data.exported_path || data.output_path;
+    lastQcReport = data.qc_report || null;
     els.btnViewRendered.disabled = false;
+    if (els.btnRunQc) els.btnRunQc.disabled = false;
+    if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
     loadVideoIntoPlayer(renderedVideoPath, "rendered");
+    if (data.qc_report) renderQcReport(data.qc_report);
     await Promise.all([loadWorkspaceFiles(), loadVideoHistory()]);
-    showToast(`Xuất video thành công (${data.width}×${data.height}, ${data.duration_sec}s)!`, "ok");
+    if (userLocalDirHandle && els.chkAutoSaveBrowserFolder?.checked) {
+      await saveArtifactToUserLocalFolder(renderedVideoPath, null, lastQcReport);
+    }
+    const qcTag = data.qc_score != null ? `, QC ${data.qc_score}%` : "";
+    showToast(
+      `Xuất video thành công (${data.width}×${data.height}, ${data.duration_sec}s${qcTag})!`,
+      "ok"
+    );
   } catch (err) {
     showToast(`Lỗi xuất video: ${err.message}`, "err");
+  }
+}
+
+function updateDiagnosticsBanner(workspaceData) {
+  if (!els.studioDiagnosticsBanner || !workspaceData) return;
+  const warnings = [];
+  if (!workspaceData.ffmpeg_available) {
+    warnings.push("Thiếu FFmpeg trong PATH/imageio-ffmpeg — không thể render video trên máy này.");
+  }
+  if (!workspaceData.claude_api_configured) {
+    warnings.push("Chưa cấu hình ANTHROPIC_API_KEY — AI Planner sẽ chạy ở chế độ Heuristic Fallback.");
+  }
+  if (!warnings.length) {
+    els.studioDiagnosticsBanner.className = "diagnostics-banner hidden";
+    els.studioDiagnosticsBanner.textContent = "";
+    return;
+  }
+  els.studioDiagnosticsBanner.className = `diagnostics-banner ${workspaceData.ffmpeg_available ? "" : "err"}`;
+  els.studioDiagnosticsBanner.textContent = warnings.join(" • ");
+}
+
+function renderQcReport(report) {
+  if (!els.qcChecksList || !els.qcScoreBadge || !report) return;
+  const passed = Boolean(report.overall_passed);
+  els.qcScoreBadge.textContent = `${report.score ?? 0}% ${passed ? "PASS" : "WARN"}`;
+  els.qcScoreBadge.className = `chip ${passed ? "ok" : "err"}`;
+
+  const checks = report.checks || [];
+  els.qcChecksList.innerHTML = checks.length
+    ? checks
+        .map(
+          (c) => `
+      <div class="glance-row" title="${escapeHtml(c.detail)}">
+        <span>${escapeHtml(c.name)}</span>
+        <strong style="color:${c.passed ? "var(--ok)" : "var(--err)"}">${c.passed ? "PASS" : "FAIL"}</strong>
+      </div>`
+        )
+        .join("")
+    : '<p class="muted-sm">Không có chi tiết QC.</p>';
+}
+
+function updateJobProgress(visible, pct = 0, label = "") {
+  if (!els.jobProgressBox) return;
+  els.jobProgressBox.classList.toggle("hidden", !visible);
+  if (!visible) return;
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(pct || 0))));
+  if (els.jobProgressBar) els.jobProgressBar.style.width = `${clamped}%`;
+  if (els.jobProgressPct) els.jobProgressPct.textContent = `${clamped}%`;
+  if (els.jobProgressLabel && label) els.jobProgressLabel.textContent = label;
+}
+
+const STAGE_LABELS = {
+  analyze: "Đang phân tích video & ASR...",
+  plan: "Đang lập kế hoạch Hook–Main–Ending...",
+  render: "Đang render FFmpeg đa lớp...",
+  qc: "Đang kiểm tra QC 8 hạng mục...",
+  export: "Đang lưu file & QC report...",
+};
+
+async function runOneClickEdit() {
+  if (!activeVideoPath) {
+    showToast("Hãy chọn một video từ Kho Media trước.", "err");
+    return;
+  }
+  const profileName = els.studioPlanProfile?.value || selectedProfileName || "sample_viral_tiktok";
+  updateJobProgress(true, 5, `Đang khởi tạo job (${profileName})...`);
+  showToast(`Đang chạy One-Click Edit nền (${profileName}, ${targetAspectRatio})...`, "info");
+  try {
+    const { data: queued } = await apiFetch("/api/jobs/one-click-async", {
+      method: "POST",
+      body: JSON.stringify({
+        input_video_path: activeVideoPath,
+        profile_name: profileName,
+        target_aspect_ratio: targetAspectRatio,
+        preview: Boolean(els.chkRoughcutPreview?.checked),
+        auto_export: Boolean(els.chkRoughcutExport?.checked),
+        enable_asr: Boolean(els.chkStudioAsr?.checked ?? true),
+        use_claude: true,
+        auto_repair: Boolean(els.chkFullRepair?.checked ?? true),
+      }),
+    });
+
+    const jobId = queued.job_id;
+    let finalJob = queued;
+    for (let i = 0; i < 300; i += 1) {
+      await new Promise((r) => setTimeout(r, 1200));
+      const { data: jobState } = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+      finalJob = jobState;
+      const stageText = STAGE_LABELS[jobState.current_stage] || (jobState.status === "completed" ? "Hoàn tất!" : "Đang xử lý...");
+      updateJobProgress(true, jobState.progress_percent ?? 0, stageText);
+      if (jobState.status === "completed" || jobState.status === "failed") {
+        break;
+      }
+    }
+
+    if (finalJob.status === "failed") {
+      throw new Error(finalJob.error_message || `Job thất bại tại bước ${finalJob.failed_stage}`);
+    }
+    if (finalJob.plan) {
+      lastEditingPlan = finalJob.plan;
+      renderTimeline();
+    }
+    renderedVideoPath = finalJob.exported_path || finalJob.rendered_path || "";
+    lastQcReport = finalJob.qc_report || null;
+    if (renderedVideoPath) {
+      els.btnViewRendered.disabled = false;
+      if (els.btnRunQc) els.btnRunQc.disabled = false;
+      if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
+      loadVideoIntoPlayer(renderedVideoPath, "rendered");
+    }
+    if (lastQcReport) renderQcReport(lastQcReport);
+    await Promise.all([loadWorkspaceFiles(), loadVideoHistory(), loadBatchJobs()]);
+    if (renderedVideoPath && userLocalDirHandle && els.chkAutoSaveBrowserFolder?.checked) {
+      await saveArtifactToUserLocalFolder(renderedVideoPath, null, lastQcReport);
+    }
+    showToast(`One-Click Edit hoàn tất! (QC ${finalJob.qc_score ?? 100}%)`, "ok");
+  } catch (err) {
+    updateJobProgress(false);
+    showToast(`Lỗi One-Click Edit: ${err.message}`, "err");
+  }
+}
+
+async function runManualQcInspect() {
+  if (!renderedVideoPath) return;
+  try {
+    const { data } = await apiFetch("/api/qc/inspect", {
+      method: "POST",
+      body: JSON.stringify({
+        video_path: renderedVideoPath,
+        plan: lastEditingPlan,
+        preview: Boolean(els.chkRoughcutPreview?.checked),
+      }),
+    });
+    renderQcReport(data);
+    showToast(`QC hoàn tất: ${data.score}%`, data.overall_passed ? "ok" : "err");
+  } catch (err) {
+    showToast(`Lỗi QC: ${err.message}`, "err");
+  }
+}
+
+async function listProfileBackups() {
+  if (!selectedProfileName) return;
+  try {
+    const { data } = await apiFetch(`/api/profiles/${encodeURIComponent(selectedProfileName)}/backups`);
+    const backups = data.backups || [];
+    if (els.profileBackupSelect) {
+      els.profileBackupSelect.innerHTML = backups.length
+        ? backups.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("")
+        : '<option value="">-- Chưa có backup --</option>';
+    }
+    showToast(`Tìm thấy ${backups.length} bản backup cho '${selectedProfileName}'.`, "info");
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+}
+
+async function rollbackSelectedProfile() {
+  const backupName = els.profileBackupSelect?.value || "";
+  if (!selectedProfileName || !backupName) {
+    showToast("Chọn một bản backup trước khi Rollback.", "err");
+    return;
+  }
+  try {
+    const { data } = await apiFetch(
+      `/api/profiles/${encodeURIComponent(selectedProfileName)}/rollback`,
+      { method: "POST", body: JSON.stringify({ backup_name: backupName }) }
+    );
+    els.profileDetailOutput.textContent = JSON.stringify(data.profile, null, 2);
+    await loadProfiles();
+    showToast(`Đã khôi phục '${selectedProfileName}' từ ${backupName}.`, "ok");
+  } catch (err) {
+    showToast(`Lỗi rollback: ${err.message}`, "err");
+  }
+}
+
+async function loadBatchJobs() {
+  if (!els.jobsList) return;
+  try {
+    const { data } = await apiFetch("/api/jobs");
+    const jobs = data.jobs || [];
+    els.jobsList.innerHTML = jobs.length
+      ? jobs
+          .map(
+            (j) => `
+        <div class="media-card">
+          <div class="card-main">
+            <div class="card-title">${escapeHtml(j.job_id)} • ${escapeHtml(j.status)}</div>
+            <div class="card-sub">${escapeHtml(j.profile_name)} (${escapeHtml(j.target_aspect_ratio)}) • QC ${j.qc_score ?? "--"}%</div>
+          </div>
+          ${j.status === "failed" ? `<button type="button" class="btn btn-soft btn-xs btn-resume-job" data-job-id="${escapeHtml(j.job_id)}">Resume</button>` : `<span class="chip ${j.status === "completed" ? "ok" : ""}">${escapeHtml(j.status)}</span>`}
+        </div>`
+          )
+          .join("")
+      : '<p class="muted-sm">Chưa có job batch nào.</p>';
+
+    els.jobsList.querySelectorAll(".btn-resume-job").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/api/jobs/${encodeURIComponent(btn.dataset.jobId)}/resume`, { method: "POST" }, { timeoutMs: 300000 });
+          await loadBatchJobs();
+          showToast(`Đã resume job ${btn.dataset.jobId}`, "ok");
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    });
+  } catch (_) {
+    // Silent fallback
+  }
+}
+
+async function runBatchJobs() {
+  const profileName = els.studioPlanProfile?.value || selectedProfileName || "sample_viral_tiktok";
+  showToast(`Đang đưa toàn bộ video vào hàng đợi Batch (${profileName})...`, "info");
+  try {
+    const { data } = await apiFetch("/api/jobs/batch-async", {
+      method: "POST",
+      body: JSON.stringify({
+        profile_name: profileName,
+        target_aspect_ratio: targetAspectRatio,
+        preview: Boolean(els.chkRoughcutPreview?.checked),
+        auto_export: Boolean(els.chkRoughcutExport?.checked),
+        enable_asr: Boolean(els.chkStudioAsr?.checked ?? true),
+        use_claude: true,
+        auto_repair: Boolean(els.chkFullRepair?.checked ?? true),
+      }),
+    });
+    await loadBatchJobs();
+    if (!data.total_videos) {
+      showToast("Thư mục input/ cá nhân hiện chưa có video nào.", "info");
+      return;
+    }
+    const targetIds = new Set((data.jobs || []).map((j) => j.job_id));
+    for (let i = 0; i < 300; i += 1) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const { data: listRes } = await apiFetch("/api/jobs");
+      await loadBatchJobs();
+      const tracked = (listRes.jobs || []).filter((j) => targetIds.has(j.job_id));
+      const finished = tracked.filter((j) => j.status === "completed" || j.status === "failed");
+      if (tracked.length && finished.length === tracked.length) {
+        const okCount = tracked.filter((j) => j.status === "completed").length;
+        await Promise.all([loadWorkspaceFiles(), loadVideoHistory()]);
+        showToast(`Batch hoàn tất: ${okCount}/${tracked.length} video thành công.`, "ok");
+        return;
+      }
+    }
+  } catch (err) {
+    showToast(`Lỗi Batch: ${err.message}`, "err");
+  }
+}
+
+/* ============================================================
+   Per-User Local Folder Picker (File System Access API + IDB)
+   ============================================================ */
+function openFsDb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const req = indexedDB.open("videoai_fs_handles", 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains("handles")) {
+        req.result.createObjectStore("handles");
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveDirHandleToIdb(key, handle) {
+  try {
+    const db = await openFsDb();
+    const tx = db.transaction("handles", "readwrite");
+    tx.objectStore("handles").put(handle, key);
+  } catch (_) {
+    // Ignore IDB failures on restricted origins
+  }
+}
+
+async function loadDirHandleFromIdb(key) {
+  try {
+    const db = await openFsDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction("handles", "readonly");
+      const req = tx.objectStore("handles").get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
+function updateUserFolderBadge() {
+  if (!els.userLocalFolderBadge) return;
+  if (userLocalDirHandle) {
+    els.userLocalFolderBadge.textContent = `📁 ${userLocalDirHandle.name}`;
+    els.userLocalFolderBadge.className = "chip ok";
+  } else {
+    els.userLocalFolderBadge.textContent = "Chưa chọn thư mục";
+    els.userLocalFolderBadge.className = "chip";
+  }
+}
+
+async function restoreUserLocalFolder() {
+  if (!currentUser || !window.showDirectoryPicker) return;
+  const saved = await loadDirHandleFromIdb(`dir_${currentUser.id}`);
+  if (saved) {
+    userLocalDirHandle = saved;
+    updateUserFolderBadge();
+  }
+}
+
+async function pickUserLocalFolder() {
+  if (!window.showDirectoryPicker) {
+    showToast(
+      "Trình duyệt này chưa hỗ trợ chọn thư mục trực tiếp (hãy dùng Chrome/Edge, hoặc dùng tải về tự động).",
+      "info"
+    );
+    return;
+  }
+  try {
+    const handle = await window.showDirectoryPicker({
+      id: "videoai_user_export",
+      mode: "readwrite",
+    });
+    userLocalDirHandle = handle;
+    updateUserFolderBadge();
+    if (currentUser) {
+      await saveDirHandleToIdb(`dir_${currentUser.id}`, handle);
+    }
+    showToast(`Đã chọn thư mục lưu trên máy bạn: ${handle.name}`, "ok");
+  } catch (err) {
+    if (err?.name !== "AbortError") {
+      showToast(`Không chọn được thư mục: ${err.message}`, "err");
+    }
+  }
+}
+
+async function resolveUniqueHandleName(dirHandle, desiredName) {
+  const dot = desiredName.lastIndexOf(".");
+  const stem = dot > 0 ? desiredName.slice(0, dot) : desiredName;
+  const ext = dot > 0 ? desiredName.slice(dot) : "";
+  let candidate = desiredName;
+  for (let idx = 2; idx < 200; idx += 1) {
+    try {
+      await dirHandle.getFileHandle(candidate, { create: false });
+      candidate = `${stem}_v${idx}${ext}`;
+    } catch (_) {
+      return candidate;
+    }
+  }
+  return `${stem}_${Date.now()}${ext}`;
+}
+
+function triggerBrowserDownload(streamUrl, filename) {
+  const a = document.createElement("a");
+  a.href = streamUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+async function saveArtifactToUserLocalFolder(videoPath, customFilename = null, qcReportObj = null) {
+  if (!videoPath) return;
+  const cleanName = customFilename || String(videoPath).split(/[\\/]/).pop() || "video_edited.mp4";
+  const streamUrl = buildUrl(
+    `/api/media/stream?path=${encodeURIComponent(videoPath)}&token=${encodeURIComponent(authToken)}`
+  );
+
+  if (!userLocalDirHandle || !window.showDirectoryPicker) {
+    triggerBrowserDownload(streamUrl, cleanName);
+    showToast(`Đang tải về máy: ${cleanName}`, "info");
+    return;
+  }
+
+  try {
+    let perm = await userLocalDirHandle.queryPermission({ mode: "readwrite" });
+    if (perm !== "granted") {
+      perm = await userLocalDirHandle.requestPermission({ mode: "readwrite" });
+    }
+    if (perm !== "granted") {
+      throw new Error("Chưa được cấp quyền ghi vào thư mục đã chọn.");
+    }
+
+    const res = await fetch(streamUrl);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+
+    const uniqueName = await resolveUniqueHandleName(userLocalDirHandle, cleanName);
+    const fileHandle = await userLocalDirHandle.getFileHandle(uniqueName, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+
+    if (qcReportObj) {
+      const dot = uniqueName.lastIndexOf(".");
+      const stem = dot > 0 ? uniqueName.slice(0, dot) : uniqueName;
+      const qcHandle = await userLocalDirHandle.getFileHandle(`${stem}.qc_report.json`, { create: true });
+      const qcWritable = await qcHandle.createWritable();
+      await qcWritable.write(JSON.stringify(qcReportObj, null, 2));
+      await qcWritable.close();
+    }
+    showToast(`Đã lưu trực tiếp vào '${userLocalDirHandle.name}/${uniqueName}'!`, "ok");
+  } catch (err) {
+    showToast(`Không ghi trực tiếp được (${err.message}), chuyển sang tải về trình duyệt.`, "info");
+    triggerBrowserDownload(streamUrl, cleanName);
+  }
+}
+
+async function browseServerExportDir() {
+  try {
+    const { data } = await apiFetch("/api/config/export-dir/browse", { method: "POST" }, { timeoutMs: 120000 });
+    if (data.config) renderExportConfig(data.config);
+    if (data.cancelled) {
+      showToast("Đã hủy chọn thư mục máy chủ.", "info");
+    } else {
+      await loadWorkspaceFiles();
+      showToast(`Đã chọn thư mục máy chủ: ${data.config?.export_dir}`, "ok");
+    }
+  } catch (err) {
+    showToast(`Lỗi duyệt thư mục: ${err.message}`, "err");
   }
 }
 
@@ -1069,6 +1567,7 @@ async function refreshStudioData() {
     loadProfiles(),
     loadExportConfig(),
     loadPersistentMemory(),
+    restoreUserLocalFolder(),
   ];
   if (hasPerm("users:manage")) tasks.push(loadAdminData());
   await Promise.all(tasks);
@@ -1160,11 +1659,26 @@ function init() {
   els.createProfileForm.addEventListener("submit", handleCreateProfile);
   els.btnCheckProfileIntegrity.addEventListener("click", checkSelectedProfileIntegrity);
   els.btnExportProfileYaml.addEventListener("click", exportSelectedProfileYaml);
+  if (els.btnListProfileBackups) els.btnListProfileBackups.addEventListener("click", listProfileBackups);
+  if (els.btnRollbackProfile) els.btnRollbackProfile.addEventListener("click", rollbackSelectedProfile);
   els.btnReloadMemory.addEventListener("click", loadPersistentMemory);
   els.memoryPrefForm.addEventListener("submit", handleAddMemoryPref);
   els.btnCreatePlan.addEventListener("click", createEditingPlan);
   els.btnRenderTop.addEventListener("click", renderRoughCut);
   els.btnRenderSide.addEventListener("click", renderRoughCut);
+  if (els.btnOneClickEdit) els.btnOneClickEdit.addEventListener("click", runOneClickEdit);
+  if (els.btnRunQc) els.btnRunQc.addEventListener("click", runManualQcInspect);
+  if (els.btnRunBatch) els.btnRunBatch.addEventListener("click", runBatchJobs);
+  if (els.btnReloadJobs) els.btnReloadJobs.addEventListener("click", loadBatchJobs);
+  if (els.btnPickUserFolder) els.btnPickUserFolder.addEventListener("click", pickUserLocalFolder);
+  if (els.btnSaveRenderedToFolder) {
+    els.btnSaveRenderedToFolder.addEventListener("click", () => {
+      if (renderedVideoPath) saveArtifactToUserLocalFolder(renderedVideoPath, null, lastQcReport);
+    });
+  }
+  if (els.btnBrowseServerExportDir) {
+    els.btnBrowseServerExportDir.addEventListener("click", browseServerExportDir);
+  }
   els.exportDirForm.addEventListener("submit", saveExportDir);
   els.btnTestExport.addEventListener("click", testWriteExportFile);
   els.btnReloadAdmin.addEventListener("click", loadAdminData);

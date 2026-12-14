@@ -8,7 +8,7 @@ import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from config.settings import Settings, get_settings
 
@@ -156,3 +156,35 @@ class ExportManager:
         os.replace(tmp_dest, destination)
         logger.info("Wrote test export artifact to %s", destination)
         return destination
+
+    def export_with_qc_report(
+        self,
+        video_path: Path,
+        qc_report: Any | None = None,
+        target_filename: str | None = None,
+    ) -> tuple[Path, Path | None]:
+        """Atomically export a finished video and its companion .qc_report.json file."""
+        exported_video = self.export_file_atomic(video_path, target_filename=target_filename)
+        if qc_report is None:
+            return exported_video, None
+
+        if hasattr(qc_report, "model_dump"):
+            payload = qc_report.model_dump(mode="json")
+        elif isinstance(qc_report, dict):
+            payload = dict(qc_report)
+        else:
+            raise ExportManagerError("Định dạng qc_report không hợp lệ.")
+
+        payload["exported_video_path"] = str(exported_video)
+        qc_dest = exported_video.with_name(f"{exported_video.stem}.qc_report.json")
+        tmp_qc = qc_dest.with_name(f".{qc_dest.name}.tmp")
+        try:
+            tmp_qc.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp_qc, qc_dest)
+        except OSError as exc:
+            if tmp_qc.exists():
+                tmp_qc.unlink(missing_ok=True)
+            raise ExportManagerError(f"Lỗi khi lưu file QC report về máy tính: {exc}") from exc
+
+        logger.info("Auto-exported companion QC report: %s", qc_dest)
+        return exported_video, qc_dest

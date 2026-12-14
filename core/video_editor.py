@@ -1,18 +1,27 @@
-"""Automated Video Editing Engine (Day 5): Rough-cut concatenation, Smart Reframe & Multi-Ratio."""
+"""Automated Video Editing Engine (Days 5-7): Rough-cut & Full Multi-Layer FFmpeg Render Pipeline."""
 
 from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
+import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from config.settings import Settings, get_settings
+from core.audio_engine import AudioEngine, AudioFilterPlan
+from core.color_broll_engine import BrollFilterResult, ColorBrollEngine
+from core.hardware_accel import EncoderSelection, detect_video_encoder
 from core.media_tools import resolve_ffmpeg_bin
+from core.subtitle_engine import SubtitleEngine
+from core.transition_engine import TransitionEngine
+from core.video_analyzer import VideoAnalyzer, _require_dep
+from schemas.analysis import VideoAnalysisResult
 from schemas.editing import EditingPlan
 from schemas.profile import EditingProfile
-from core.video_analyzer import VideoAnalyzer, _require_dep
 
 if TYPE_CHECKING:
     import numpy as np
@@ -30,6 +39,40 @@ PREVIEW_RESOLUTIONS: dict[str, tuple[int, int]] = {
     "16:9": (960, 540),
     "1:1": (720, 720),
 }
+
+
+@dataclass
+class RenderOverrides:
+    """Safe Auto-Fix and toggle overrides applied during full-pipeline rendering."""
+
+    font_scale: float = 1.0
+    max_words_per_line: int | None = None
+    bgm_gain_adjust_db: float = 0.0
+    enable_limiter: bool = False
+    subtitle_offset_sec: float = 0.0
+    enable_subtitles: bool = True
+    enable_audio_mix: bool = True
+    enable_color_grading: bool = True
+    enable_transitions: bool = True
+    enable_broll: bool = True
+
+
+@dataclass
+class FullRenderArtifact:
+    """Detailed output metadata produced by VideoEditor.render_full()."""
+
+    output_path: Path
+    subtitle_ass_path: Path | None = None
+    encoder_used: str = "libx264"
+    is_gpu: bool = False
+    width: int = 1080
+    height: int = 1920
+    fps: float = 30.0
+    expected_duration_sec: float = 0.0
+    remapped_words: list[dict[str, Any]] = field(default_factory=list)
+    broll_count: int = 0
+    bgm_used: str | None = None
+    filter_complex: str = ""
 
 
 def _make_even(value: int, minimum: int = 2) -> int:
@@ -50,17 +93,19 @@ def _compute_saliency_center(
     prev_gray: np.ndarray | None = None
 
     for frame in frames_bgr:
-        small = cv2.resize(frame, (160, max(2, int(round(160 * src_h / max(1, src_w))))), interpolation=cv2.INTER_AREA)
+        small = cv2.resize(
+            frame,
+            (160, max(2, int(round(160 * src_h / max(1, src_w))))),
+            interpolation=cv2.INTER_AREA,
+        )
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).astype(np.float32)
 
-        # Edge energy
         gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
         gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
         edge_map = np.sqrt(gx * gx + gy * gy)
         if float(np.max(edge_map)) > 0:
             edge_map /= float(np.max(edge_map))
 
-        # YCrCb skin-tone likelihood
         ycrcb = cv2.cvtColor(small, cv2.COLOR_BGR2YCrCb)
         skin_mask = (
             (ycrcb[:, :, 1] >= 133)
@@ -69,7 +114,6 @@ def _compute_saliency_center(
             & (ycrcb[:, :, 2] <= 130)
         ).astype(np.float32)
 
-        # Inter-frame motion energy
         if prev_gray is not None:
             motion_map = cv2.absdiff(gray, prev_gray)
             if float(np.max(motion_map)) > 0:
@@ -78,7 +122,6 @@ def _compute_saliency_center(
             motion_map = np.zeros_like(gray)
         prev_gray = gray
 
-        # Brightness contrast from mean background (highlights bright subjects on dark bg or vice versa)
         contrast_map = np.abs(gray - float(np.mean(gray)))
         if float(np.max(contrast_map)) > 0:
             contrast_map /= float(np.max(contrast_map))
@@ -89,13 +132,11 @@ def _compute_saliency_center(
     assert accum is not None
     sh, sw = accum.shape[:2]
 
-    # Add a gentle center bias only as tie-breaker when image is completely flat
     yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
     total_energy = float(np.sum(accum))
     if total_energy < 1e-3:
         return src_w / 2.0, src_h / 2.0
 
-    # Emphasize high-saliency pixels (above 65th percentile) to avoid flat background pulling centroid to center
     thresh = float(np.percentile(accum, 70))
     focused = np.where(accum >= thresh, accum, 0.0)
     f_sum = float(np.sum(focused))
@@ -108,11 +149,15 @@ def _compute_saliency_center(
 
 
 class VideoEditor:
-    """Executes an EditingPlan using OpenCV Smart Reframe and FFmpeg render pipeline."""
+    """Executes an EditingPlan using OpenCV Smart Reframe and single/multi-layer FFmpeg pipelines."""
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
         self.analyzer = VideoAnalyzer(settings=self.settings)
+        self.subtitle_engine = SubtitleEngine()
+        self.audio_engine = AudioEngine()
+        self.transition_engine = TransitionEngine()
+        self.color_broll_engine = ColorBrollEngine()
 
     def compute_smart_crop_box(
         self,
@@ -249,62 +294,330 @@ class VideoEditor:
         tmp_dest = dest.with_name(f".{dest.stem}.tmp{dest.suffix or '.mp4'}")
 
         ffmpeg_bin = resolve_ffmpeg_bin(self.settings)
-        preset = "ultrafast" if preview else "veryfast"
-        crf = "26" if preview else "22"
-
-        cmd = [
-            ffmpeg_bin,
-            "-y",
-            "-i",
-            str(input_path),
-            "-filter_complex",
-            filter_complex,
-            "-map",
-            "[outv]",
-        ]
-        if has_audio:
-            cmd.extend(["-map", "[outa]", "-c:a", "aac", "-b:a", "128k"])
-        else:
-            cmd.append("-an")
-
-        cmd.extend(
-            [
-                "-c:v",
-                "libx264",
-                "-preset",
-                preset,
-                "-crf",
-                crf,
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                str(tmp_dest),
-            ]
+        encoder = detect_video_encoder(ffmpeg_bin, self.settings.use_gpu, preview=preview)
+        self._run_ffmpeg_encode(
+            ffmpeg_bin=ffmpeg_bin,
+            input_args=["-i", str(input_path)],
+            filter_complex=filter_complex,
+            has_audio=has_audio,
+            encoder=encoder,
+            tmp_dest=tmp_dest,
+            dest=dest,
+            preview=preview,
         )
+        logger.info("Rough-cut render complete: %s (%d bytes)", dest, dest.stat().st_size)
+        return dest
 
-        logger.info(
-            "Rendering rough-cut job_id=%s (%s %dx%d, segments=%d, preview=%s)",
-            plan.job_id,
-            plan.target_aspect_ratio,
-            target_w,
-            target_h,
-            n_segs,
-            preview,
-        )
+    def _run_ffmpeg_encode(
+        self,
+        *,
+        ffmpeg_bin: str,
+        input_args: list[str],
+        filter_complex: str,
+        has_audio: bool,
+        encoder: EncoderSelection,
+        tmp_dest: Path,
+        dest: Path,
+        preview: bool,
+    ) -> EncoderSelection:
+        def _build_cmd(enc: EncoderSelection) -> list[str]:
+            cmd = [ffmpeg_bin, "-y", *input_args, "-filter_complex", filter_complex, "-map", "[outv]"]
+            if has_audio:
+                cmd.extend(["-map", "[outa]", "-c:a", "aac", "-b:a", "128k"])
+            else:
+                cmd.append("-an")
+            cmd.extend(["-c:v", enc.codec, *enc.extra_args, "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(tmp_dest)])
+            return cmd
+
+        active_encoder = encoder
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            proc = subprocess.run(_build_cmd(active_encoder), capture_output=True, text=True, timeout=600)
+            if proc.returncode != 0 and active_encoder.is_gpu:
+                logger.warning("GPU encoder '%s' failed; retrying with CPU libx264.", active_encoder.codec)
+                if tmp_dest.exists():
+                    tmp_dest.unlink(missing_ok=True)
+                active_encoder = detect_video_encoder(ffmpeg_bin, "cpu", preview=preview)
+                proc = subprocess.run(_build_cmd(active_encoder), capture_output=True, text=True, timeout=600)
+
             if proc.returncode != 0:
-                stderr_tail = "\n".join((proc.stderr or "").splitlines()[-20:])
+                stderr_tail = "\n".join((proc.stderr or "").splitlines()[-25:])
                 raise RuntimeError(f"FFmpeg render failed (code {proc.returncode}): {stderr_tail}")
+
             os.replace(tmp_dest, dest)
+            return active_encoder
         except Exception:
             if tmp_dest.exists():
                 tmp_dest.unlink(missing_ok=True)
             raise
 
-        logger.info("Rough-cut render complete: %s (%d bytes)", dest, dest.stat().st_size)
-        return dest
+    @staticmethod
+    def _extract_raw_words(analysis: VideoAnalysisResult | dict[str, Any] | None) -> list[dict[str, Any]]:
+        if analysis is None:
+            return []
+        if isinstance(analysis, VideoAnalysisResult):
+            return [w.model_dump(mode="json") for w in analysis.audio.words]
+        audio = analysis.get("audio")
+        if isinstance(audio, dict):
+            raw = audio.get("words")
+            return list(raw) if isinstance(raw, list) else []
+        return []
+
+    def render_full(
+        self,
+        plan: EditingPlan,
+        profile: EditingProfile,
+        output_path: Path,
+        *,
+        analysis: VideoAnalysisResult | dict[str, Any] | None = None,
+        preview: bool = False,
+        overrides: RenderOverrides | None = None,
+        bgm_path: Path | None = None,
+        keep_subtitle_file: bool = False,
+    ) -> FullRenderArtifact:
+        """Execute full single-pass FFmpeg render (cuts + reframe + transitions + color + B-roll + ASS + ducked audio)."""
+        input_path = Path(plan.input_video_path)
+        if not input_path.exists() or not input_path.is_file():
+            raise FileNotFoundError(f"Input video not found for render: {input_path}")
+        if not plan.segments:
+            raise ValueError("EditingPlan không có segment nào để render.")
+
+        opts = overrides or RenderOverrides()
+        res_map = PREVIEW_RESOLUTIONS if preview else TARGET_RESOLUTIONS
+        target_w, target_h = res_map.get(plan.target_aspect_ratio, res_map["9:16"])
+
+        meta = self.analyzer.probe_metadata(input_path)
+        src_w, src_h = meta.width, meta.height
+        has_audio = meta.has_audio
+        target_fps = float(meta.fps) if 15.0 <= float(meta.fps) <= 60.0 else 30.0
+
+        filter_parts: list[str] = []
+        v_seg_labels: list[str] = []
+        a_seg_labels: list[str] = []
+        durations_sec: list[float] = []
+        requested_transitions: list[str] = []
+        speech_wps_list: list[float] = []
+
+        for idx, seg in enumerate(plan.segments):
+            s_t = max(0.0, float(seg.start_sec))
+            e_t = max(s_t + 0.15, float(seg.end_sec))
+            dur = e_t - s_t
+            durations_sec.append(dur)
+            requested_transitions.append(seg.transition_in if opts.enable_transitions else "hard_cut")
+            speech_wps_list.append(float(seg.speech_wps or 0.0))
+
+            cw, ch, cx, cy = self.compute_smart_crop_box(
+                input_path,
+                s_t,
+                e_t,
+                target_w,
+                target_h,
+                zoom_scale=seg.zoom_scale,
+                src_width=src_w,
+                src_height=src_h,
+            )
+
+            v_lbl = f"[vseg_{idx}]"
+            filter_parts.append(
+                f"[0:v]trim=start={s_t:.3f}:end={e_t:.3f},setpts=PTS-STARTPTS,"
+                f"crop={cw}:{ch}:{cx}:{cy},scale={target_w}:{target_h}:flags=lanczos,"
+                f"fps={target_fps:.2f},format=yuv420p,setsar=1,settb=AVTB{v_lbl}"
+            )
+            v_seg_labels.append(v_lbl)
+
+            if has_audio:
+                a_lbl = f"[aseg_{idx}]"
+                fade_d = min(0.015, max(0.004, dur * 0.15))
+                fade_out_st = max(0.0, dur - fade_d)
+                filter_parts.append(
+                    f"[0:a]atrim=start={s_t:.3f}:end={e_t:.3f},asetpts=PTS-STARTPTS,"
+                    f"afade=t=in:st=0:d={fade_d:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_d:.3f}{a_lbl}"
+                )
+                a_seg_labels.append(a_lbl)
+
+        # 1) Transitions (hard_cut / xfade + acrossfade)
+        trans_res = self.transition_engine.build_chain(
+            video_labels=v_seg_labels,
+            audio_labels=a_seg_labels if has_audio else None,
+            durations_sec=durations_sec,
+            transition_types=requested_transitions,
+            rules=profile.transition_rules,
+            speech_wps_list=speech_wps_list,
+            video_out_label="[v_trans]",
+            audio_out_label="[a_trans]",
+        )
+        filter_parts.extend(trans_res.filter_parts)
+
+        # 2) Color grading
+        if opts.enable_color_grading:
+            color_expr = self.color_broll_engine.build_color_filter(
+                profile.color_grading, assets_dir=self.settings.assets_dir
+            )
+            filter_parts.append(f"{trans_res.video_output_label}{color_expr}[v_color]")
+        else:
+            filter_parts.append(f"{trans_res.video_output_label}null[v_color]")
+
+        # 3) B-roll placements on output timeline
+        broll_placements: list[dict[str, Any]] = []
+        if opts.enable_broll and profile.broll_rules.get("enabled", True):
+            max_ratio = float(profile.broll_rules.get("max_coverage_ratio", 0.35))
+            max_broll_total = max(0.5, trans_res.total_duration_sec * max_ratio)
+            accum_broll = 0.0
+            cursor_out = 0.0
+            for idx, seg in enumerate(plan.segments):
+                if idx > 0 and (idx - 1) < len(trans_res.overlaps_sec):
+                    cursor_out = max(0.0, cursor_out - trans_res.overlaps_sec[idx - 1])
+                seg_dur = durations_sec[idx]
+                query = (seg.broll_query or "").strip()
+                if query or seg.role == "broll":
+                    clip = self.color_broll_engine.resolve_broll_clip(
+                        query or seg.text_preview or "broll", self.settings.assets_dir
+                    )
+                    if clip is not None and accum_broll < max_broll_total:
+                        overlay_dur = min(seg_dur * 0.8, max_broll_total - accum_broll, 3.0)
+                        if overlay_dur >= 0.4:
+                            broll_placements.append(
+                                {
+                                    "path": clip,
+                                    "start_sec": cursor_out + 0.1,
+                                    "duration_sec": overlay_dur,
+                                    "query": query,
+                                }
+                            )
+                            accum_broll += overlay_dur
+                cursor_out += seg_dur
+
+        broll_res: BrollFilterResult = self.color_broll_engine.build_broll_overlays(
+            "[v_color]",
+            broll_placements,
+            target_w=target_w,
+            target_h=target_h,
+            fps=target_fps,
+            start_input_idx=1,
+            output_label="[v_broll]",
+        )
+        filter_parts.extend(broll_res.filter_parts)
+
+        # 4) Subtitles (.ass burn-in)
+        dest = Path(output_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp_dir = Path(tempfile.mkdtemp(prefix="vaie_render_"))
+        ass_output_path: Path | None = None
+        remapped_words: list[dict[str, Any]] = []
+
+        try:
+            raw_words = self._extract_raw_words(analysis)
+            remapped_words = self.subtitle_engine.remap_words_to_plan(
+                raw_words,
+                plan,
+                transition_overlaps=trans_res.overlaps_sec,
+                offset_sec=opts.subtitle_offset_sec,
+            )
+            all_keywords: list[str] = []
+            for seg in plan.segments:
+                all_keywords.extend(seg.highlight_words)
+
+            if opts.enable_subtitles and remapped_words:
+                ass_target = dest.with_suffix(".ass") if keep_subtitle_file else (tmp_dir / f"{plan.job_id}.ass")
+                ass_output_path = self.subtitle_engine.generate_ass(
+                    remapped_words,
+                    profile.subtitle_rules,
+                    ass_target,
+                    highlight_keywords=all_keywords,
+                    target_width=target_w,
+                    target_height=target_h,
+                    font_scale=opts.font_scale,
+                    max_words_override=opts.max_words_per_line,
+                )
+                sub_filter = self.subtitle_engine.build_ffmpeg_subtitle_filter(
+                    ass_output_path, fonts_dir=self.settings.assets_dir / "fonts"
+                )
+                filter_parts.append(f"{broll_res.output_label}{sub_filter}[outv]")
+            else:
+                filter_parts.append(f"{broll_res.output_label}null[outv]")
+
+            # 5) Audio mixing, BGM ducking, SFX & Limiter
+            audio_plan = AudioFilterPlan()
+            audio_start_idx = 1 + len(broll_res.extra_inputs)
+            if has_audio and trans_res.audio_output_label:
+                if opts.enable_audio_mix:
+                    resolved_bgm = self.audio_engine.resolve_bgm_file(
+                        profile.audio_rules, self.settings.assets_dir, explicit_bgm=bgm_path
+                    )
+                    sfx_events: list[tuple[float, Path, float]] = []
+                    if any(seg.role == "hook" for seg in plan.segments):
+                        hook_sfx = self.audio_engine.resolve_sfx_file(
+                            "on_hook_start", profile.audio_rules, self.settings.assets_dir
+                        )
+                        if hook_sfx is not None:
+                            sfx_events.append((0.05, hook_sfx, -10.0))
+
+                    audio_plan = self.audio_engine.build_audio_graph(
+                        profile.audio_rules,
+                        voice_label=trans_res.audio_output_label,
+                        total_duration_sec=trans_res.total_duration_sec,
+                        bgm_path=resolved_bgm,
+                        sfx_events=sfx_events,
+                        start_input_idx=audio_start_idx,
+                        bgm_gain_adjust_db=opts.bgm_gain_adjust_db,
+                        enable_limiter=opts.enable_limiter,
+                        output_label="[outa]",
+                    )
+                    filter_parts.append(audio_plan.filter_complex)
+                else:
+                    filter_parts.append(f"{trans_res.audio_output_label}anull[outa]")
+
+            filter_complex = ";".join(filter_parts)
+
+            input_args: list[str] = ["-i", str(input_path)]
+            for br_path in broll_res.extra_inputs:
+                input_args.extend(["-stream_loop", "-1", "-i", str(br_path)])
+            for a_path in audio_plan.extra_inputs:
+                input_args.extend(["-i", str(a_path)])
+
+            ffmpeg_bin = resolve_ffmpeg_bin(self.settings)
+            encoder = detect_video_encoder(ffmpeg_bin, self.settings.use_gpu, preview=preview)
+            tmp_dest = dest.with_name(f".{dest.stem}.tmp{dest.suffix or '.mp4'}")
+
+            logger.info(
+                "Full render job_id=%s (%s %dx%d, segments=%d, broll=%d, bgm=%s, encoder=%s, preview=%s)",
+                plan.job_id,
+                plan.target_aspect_ratio,
+                target_w,
+                target_h,
+                len(plan.segments),
+                len(broll_res.applied_brolls),
+                audio_plan.bgm_used.name if audio_plan.bgm_used else "none",
+                encoder.codec,
+                preview,
+            )
+
+            used_encoder = self._run_ffmpeg_encode(
+                ffmpeg_bin=ffmpeg_bin,
+                input_args=input_args,
+                filter_complex=filter_complex,
+                has_audio=has_audio,
+                encoder=encoder,
+                tmp_dest=tmp_dest,
+                dest=dest,
+                preview=preview,
+            )
+
+            return FullRenderArtifact(
+                output_path=dest,
+                subtitle_ass_path=ass_output_path,
+                encoder_used=used_encoder.codec,
+                is_gpu=used_encoder.is_gpu,
+                width=target_w,
+                height=target_h,
+                fps=round(target_fps, 2),
+                expected_duration_sec=trans_res.total_duration_sec,
+                remapped_words=remapped_words,
+                broll_count=len(broll_res.applied_brolls),
+                bgm_used=str(audio_plan.bgm_used) if audio_plan.bgm_used else None,
+                filter_complex=filter_complex,
+            )
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
     def render(
         self,
@@ -312,6 +625,20 @@ class VideoEditor:
         profile: EditingProfile,
         output_path: Path,
         preview: bool = False,
+        *,
+        full_pipeline: bool = False,
+        analysis: VideoAnalysisResult | dict[str, Any] | None = None,
+        overrides: RenderOverrides | None = None,
     ) -> Path:
-        """Render video from EditingPlan (Day 5 rough-cut + multi-ratio reframe)."""
+        """Render video from EditingPlan (rough-cut by default, or full multi-layer pipeline)."""
+        if full_pipeline:
+            artifact = self.render_full(
+                plan=plan,
+                profile=profile,
+                output_path=output_path,
+                analysis=analysis,
+                preview=preview,
+                overrides=overrides,
+            )
+            return artifact.output_path
         return self.render_rough_cut(plan=plan, profile=profile, output_path=output_path, preview=preview)

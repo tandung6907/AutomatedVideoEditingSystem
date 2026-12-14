@@ -73,3 +73,66 @@ class RoughCutRenderResponse(BaseModel):
     duration_sec: float
     size_bytes: int
     segments_count: int
+
+
+class FullRenderRequest(BaseModel):
+    """Request to run the full multi-layer FFmpeg render pipeline + QC + Auto-Export."""
+
+    plan: EditingPlan
+    preview: bool = False
+    auto_export: bool = True
+    output_filename: str | None = None
+    enable_subtitles: bool = True
+    enable_audio_mix: bool = True
+    enable_color_grading: bool = True
+    enable_transitions: bool = True
+    enable_broll: bool = True
+    auto_repair: bool = True
+
+
+class FullRenderResponse(BaseModel):
+    """Result of full multi-layer video render + Quality Control + optional Auto-Export."""
+
+    status: str
+    job_id: str
+    output_path: str
+    exported_path: str | None = None
+    qc_report_path: str | None = None
+    subtitle_ass_path: str | None = None
+    aspect_ratio: str
+    width: int
+    height: int
+    fps: float
+    duration_sec: float
+    size_bytes: int
+    segments_count: int
+    encoder_used: str
+    is_gpu: bool = False
+    broll_count: int = 0
+    bgm_used: str | None = None
+    qc_passed: bool = True
+    qc_score: float = 100.0
+    qc_report: dict[str, Any] = Field(default_factory=dict)
+    auto_fix_applied: list[str] = Field(default_factory=list)
+
+
+class OneClickEditRequest(BaseModel):
+    """Request to execute Analyze -> Plan -> Full Render -> QC -> Auto-Export in one step."""
+
+    input_video_path: str = Field(min_length=1, max_length=500)
+    profile_name: str = Field(default="sample_viral_tiktok", min_length=1, max_length=64)
+    target_aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
+    preview: bool = False
+    auto_export: bool = True
+    enable_asr: bool = True
+    use_claude: bool = True
+    auto_repair: bool = True
+
+
+class OneClickEditResponse(BaseModel):
+    """Complete result of a One-Click Edit workflow."""
+
+    status: str
+    job_id: str
+    plan: EditingPlan
+    render: FullRenderResponse

@@ -34,6 +34,14 @@ def update_export_dir_config(
     return ctx.workspace_service.update_export_dir_config(payload, current_user)
 
 
+@router.post("/config/export-dir/browse")
+def browse_export_dir_config(
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:config")),
+) -> dict[str, Any]:
+    return ctx.workspace_service.browse_export_dir(current_user)
+
+
 @router.post("/export/test", response_model=ExportTestResponse)
 def test_local_export(
     ctx: AppContext = Depends(get_ctx),

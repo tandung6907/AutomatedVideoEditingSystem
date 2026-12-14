@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from config.settings import Settings, get_settings
 from core.media_tools import resolve_ffmpeg_bin, resolve_ffprobe_bin
+from core.performance import compute_adaptive_sample_fps
 
 if TYPE_CHECKING:
     import numpy as np
@@ -313,7 +314,7 @@ class VideoAnalyzer:
         video_path: Path,
         metadata: VideoTechnicalMetadata,
         *,
-        sample_fps: float = 2.5,
+        sample_fps: float | None = None,
         max_frames: int = 120,
     ) -> tuple[VisualAnalysisMetrics, list[tuple[float, np.ndarray]]]:
         """Sample video frames efficiently in RAM to extract color, brightness, motion & zoom."""
@@ -326,8 +327,19 @@ class VideoAnalyzer:
         src_fps = float(cap.get(cv2.CAP_PROP_FPS) or metadata.fps or 24.0)
         if src_fps <= 0:
             src_fps = 24.0
+        eff_sample_fps = (
+            float(sample_fps)
+            if sample_fps is not None
+            else compute_adaptive_sample_fps(
+                metadata.duration_sec,
+                metadata.width,
+                metadata.height,
+                base_fps=2.5,
+                max_samples=max_frames,
+            )
+        )
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        stride = max(1, int(round(src_fps / max(0.5, sample_fps))))
+        stride = max(1, int(round(src_fps / max(0.05, eff_sample_fps))))
         if total_frames > 0 and (total_frames // stride) > max_frames:
             stride = max(stride, total_frames // max_frames)
 

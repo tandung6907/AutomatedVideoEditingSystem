@@ -1,0 +1,16 @@
+{
+  "font_family": "Montserrat-Bold",
+  "font_size_px_1080w": 46,
+  "primary_color": "#F8FAFC",
+  "highlight_color": "#38BDF8",
+  "outline_color": "#0F172A",
+  "outline_width_px": 3,
+  "background_box": true,
+  "position": "lower_center_safe",
+  "margin_bottom_ratio": 0.1,
+  "animation": "fade",
+  "max_words_per_line": 6,
+  "max_lines": 2,
+  "highlight_keywords": true,
+  "reading_speed_wps_target": 3.0
+}
