@@ -1,0 +1,38 @@
+name: Framemint CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install FFmpeg and system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libgl1 libglib2.0-0
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest-cov ruff
+
+      - name: Run Ruff lint checks
+        run: |
+          ruff check --select E,F,W --ignore E501 core services routers schemas claude_integration api worker scripts
+
+      - name: Run Pytest suite with coverage
+        run: |
+          pytest tests --cov=core --cov=services --cov=routers --cov=claude_integration --cov-report=term-missing -v

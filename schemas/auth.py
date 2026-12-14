@@ -15,6 +15,20 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=120)
     password: str = Field(min_length=6, max_length=72)
+    terms_accepted: bool = True
+
+
+class VerifyEmailRequest(BaseModel):
+    """6-digit OTP payload to confirm ownership of a real email address."""
+
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class ResendVerificationRequest(BaseModel):
+    """Request to resend a fresh 6-digit email verification OTP."""
+
+    email: EmailStr
 
 
 class LoginRequest(BaseModel):
@@ -33,6 +47,8 @@ class UserPublic(BaseModel):
     full_name: str
     role: Literal["viewer", "editor", "admin"]
     is_active: bool
+    email_verified: bool = True
+    terms_accepted: bool = True
     permissions: list[str] = Field(default_factory=list)
     created_at: datetime
     last_login_at: datetime | None = None
@@ -41,9 +57,11 @@ class UserPublic(BaseModel):
 class AuthTokenResponse(BaseModel):
     """JWT access token response paired with the authenticated user."""
 
-    access_token: str
+    access_token: str = ""
     token_type: str = "bearer"
-    expires_in: int
+    expires_in: int = 0
+    email_verification_required: bool = False
+    message: str = ""
     user: UserPublic
 
 

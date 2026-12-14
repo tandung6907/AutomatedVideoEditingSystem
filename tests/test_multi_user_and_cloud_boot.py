@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from pydantic_settings import SettingsConfigDict
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
@@ -64,6 +65,11 @@ def _build_isolated_app(
     _rate_limit = auth_rate_limit_per_minute
 
     class IsolatedSettings(Settings):
+        model_config = SettingsConfigDict(
+            env_file=None,
+            extra="ignore",
+            populate_by_name=True,
+        )
         anthropic_api_key: str = ""
         max_upload_size_mb: int = _max_mb
         auth_rate_limit_per_minute: int = _rate_limit
@@ -96,7 +102,15 @@ def _build_isolated_app(
         def assets_dir(self) -> Path:
             return assets_root
 
-    monkeypatch.setattr(server_module, "get_settings", lambda: IsolatedSettings())
+    monkeypatch.setattr(
+        server_module,
+        "get_settings",
+        lambda: IsolatedSettings(
+            anthropic_api_key="",
+            max_upload_size_mb=_max_mb,
+            auth_rate_limit_per_minute=_rate_limit,
+        ),
+    )
     return server_module.create_app()
 
 

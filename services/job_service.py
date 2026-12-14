@@ -1,7 +1,8 @@
-"""Per-user isolated Batch Processing & Checkpoint/Resume Job Service (Days 7, 9 & Async)."""
+"""Per-user isolated Batch, Async Queue (ThreadPool/Celery), Quota & Email Notify Job Service."""
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -9,11 +10,14 @@ from pathlib import Path
 from typing import Any
 
 from config.settings import Settings
+from core.cost_estimator import estimate_video_processing_cost
 from core.database import DatabaseManager
 from core.editing_planner import EditingPlanner
+from core.email_service import EmailService
 from core.export_manager import ExportManager
 from core.job_manager import JobManager
 from core.quality_control import QualityControlEngine
+from core.quota import QuotaManager
 from core.video_analyzer import VideoAnalyzer
 from core.video_editor import VideoEditor
 from models import UserModel
@@ -27,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 class JobService:
-    """Wraps JobManager strictly scoped to each user's isolated folders with async worker pool."""
+    """Coordinates isolated per-user jobs with concurrency limits, quotas, Celery/ThreadPool, and emails."""
 
     def __init__(
         self,
@@ -40,6 +44,8 @@ class JobService:
         editing_planner: EditingPlanner,
         video_editor: VideoEditor,
         quality_control: QualityControlEngine,
+        quota_manager: QuotaManager | None = None,
+        email_service: EmailService | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
@@ -50,6 +56,8 @@ class JobService:
         self.editing_planner = editing_planner
         self.video_editor = video_editor
         self.quality_control = quality_control
+        self.quota_manager = quota_manager or QuotaManager(db=db, settings=settings)
+        self.email_service = email_service or EmailService(settings=settings)
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="vaie-job")
         self._db_lock = threading.Lock()
 
@@ -69,13 +77,32 @@ class JobService:
             qc_engine=self.quality_control,
         )
 
+    def _enforce_concurrency_and_quota(self, mgr: JobManager, current_user: UserModel) -> None:
+        if current_user.role != "admin":
+            active = [
+                j
+                for j in mgr.list_jobs(limit=100)
+                if j.status in ("pending", "running")
+            ]
+            limit = max(1, int(self.settings.max_concurrent_jobs_per_user))
+            if len(active) >= limit:
+                raise ServiceError(
+                    429,
+                    f"Bạn đang có {len(active)}/{limit} tác vụ dựng đang chạy. Vui lòng chờ hoàn tất trước khi tạo thêm.",
+                )
+        self.quota_manager.enforce_quota(current_user)
+
     def _record_completed_job_in_db(
         self,
         cp: JobCheckpoint,
         *,
         user_id: int,
         username: str,
+        user_email: str,
+        full_name: str,
         title_prefix: str = "Job",
+        enable_asr: bool = True,
+        use_claude: bool = True,
     ) -> None:
         if cp.status != "completed":
             return
@@ -84,7 +111,27 @@ class JobService:
             return
         p = Path(rec_path)
         size = p.stat().st_size if p.is_file() else 0
+        dur_sec = 0.0
+        try:
+            dur_sec = float(self.video_analyzer.probe_metadata(p).duration_sec) if p.is_file() else 0.0
+        except Exception:
+            dur_sec = 0.0
+
+        cost_info = estimate_video_processing_cost(
+            max(1.0, dur_sec),
+            target_aspect_ratio=cp.target_aspect_ratio,
+            enable_asr=enable_asr,
+            use_claude=use_claude,
+            preview=cp.preview,
+        )
         with self._db_lock:
+            self.quota_manager.record_usage(
+                user_id=user_id,
+                job_id=cp.job_id,
+                action=title_prefix.lower().replace(" ", "_"),
+                video_duration_sec=dur_sec,
+                estimated_cost_usd=float(cost_info["total_estimated_usd"]),
+            )
             with self.db.session_scope() as session:
                 self.db.add_exported_video(
                     session,
@@ -96,10 +143,92 @@ class JobService:
                     profile_name=cp.profile_name,
                     aspect_ratio=cp.target_aspect_ratio,
                     size_bytes=size,
-                    duration_sec=0.0,
+                    duration_sec=dur_sec,
                     qc_passed=bool(cp.qc_passed if cp.qc_passed is not None else True),
                     qc_score=float(cp.qc_score if cp.qc_score is not None else 100.0),
                 )
+
+        if user_email and "@" in user_email:
+            try:
+                self.email_service.send_job_completed_email(
+                    to_email=user_email,
+                    full_name=full_name,
+                    job_id=cp.job_id,
+                    filename=p.name,
+                    qc_score=cp.qc_score,
+                )
+            except Exception as exc:
+                logger.debug("Job completion email skipped: %s", exc)
+
+    def _dispatch_job_execution(
+        self,
+        mgr: JobManager,
+        cp: JobCheckpoint,
+        *,
+        user_id: int,
+        username: str,
+        user_email: str,
+        full_name: str,
+        enable_asr: bool,
+        use_claude: bool,
+        auto_repair: bool,
+        title_prefix: str,
+    ) -> None:
+        if (
+            self.settings.queue_backend.strip().lower() == "celery"
+            and self.settings.redis_url.strip()
+        ):
+            try:
+                from worker.tasks import register_tasks
+
+                run_task, _ = register_tasks()
+                run_task.delay(
+                    {
+                        "job_id": cp.job_id,
+                        "jobs_dir": str(mgr.jobs_dir),
+                        "output_dir": str(mgr.output_dir),
+                        "profiles_dir": str(mgr.profiles_dir),
+                        "enable_asr": enable_asr,
+                        "use_claude": use_claude,
+                        "auto_repair": auto_repair,
+                    }
+                )
+                return
+            except Exception as exc:
+                logger.warning("Celery dispatch unavailable (%s); using local worker pool.", exc)
+
+        def _worker() -> None:
+            try:
+                done_cp = mgr.run_job(
+                    cp.job_id,
+                    enable_asr=enable_asr,
+                    use_claude=use_claude,
+                    auto_repair=auto_repair,
+                    raise_on_error=False,
+                )
+                self._record_completed_job_in_db(
+                    done_cp,
+                    user_id=user_id,
+                    username=username,
+                    user_email=user_email,
+                    full_name=full_name,
+                    title_prefix=title_prefix,
+                    enable_asr=enable_asr,
+                    use_claude=use_claude,
+                )
+                with self._db_lock:
+                    with self.db.session_scope() as session:
+                        self.db.log_activity(
+                            session,
+                            user_id,
+                            username,
+                            "one_click_async",
+                            f"Job {done_cp.job_id} ({done_cp.status}, QC {done_cp.qc_score}%).",
+                        )
+            except Exception as exc:
+                logger.exception("Async job %s crashed: %s", cp.job_id, exc)
+
+        self._executor.submit(_worker)
 
     def list_jobs(self, current_user: UserModel) -> dict[str, Any]:
         mgr = self.manager_for_user(current_user)
@@ -115,15 +244,11 @@ class JobService:
         payload = cp.model_dump(mode="json")
         if cp.qc_report_path and Path(cp.qc_report_path).is_file():
             try:
-                import json
-
                 payload["qc_report"] = json.loads(Path(cp.qc_report_path).read_text(encoding="utf-8"))
             except Exception:
                 pass
         if cp.plan_path and Path(cp.plan_path).is_file():
             try:
-                import json
-
                 payload["plan"] = json.loads(Path(cp.plan_path).read_text(encoding="utf-8"))
             except Exception:
                 pass
@@ -138,6 +263,8 @@ class JobService:
         )
         self.profile_service.load_profile_for_user(payload.profile_name, current_user)
         mgr = self.manager_for_user(current_user)
+        self._enforce_concurrency_and_quota(mgr, current_user)
+
         allow_auto_export = bool(payload.auto_export and current_user.role == "admin")
         cp = mgr.create_job(
             input_video_path=video_path,
@@ -147,37 +274,18 @@ class JobService:
             auto_export=allow_auto_export,
         )
 
-        user_id = current_user.id
-        username = current_user.username
-        enable_asr = payload.enable_asr
-        use_claude = payload.use_claude
-        auto_repair = payload.auto_repair
-
-        def _worker() -> None:
-            try:
-                done_cp = mgr.run_job(
-                    cp.job_id,
-                    enable_asr=enable_asr,
-                    use_claude=use_claude,
-                    auto_repair=auto_repair,
-                    raise_on_error=False,
-                )
-                self._record_completed_job_in_db(
-                    done_cp, user_id=user_id, username=username, title_prefix="One-Click AI"
-                )
-                with self._db_lock:
-                    with self.db.session_scope() as session:
-                        self.db.log_activity(
-                            session,
-                            user_id,
-                            username,
-                            "one_click_async",
-                            f"Job {done_cp.job_id} ({done_cp.status}, QC {done_cp.qc_score}%).",
-                        )
-            except Exception as exc:
-                logger.exception("Async One-Click job %s crashed: %s", cp.job_id, exc)
-
-        self._executor.submit(_worker)
+        self._dispatch_job_execution(
+            mgr,
+            cp,
+            user_id=current_user.id,
+            username=current_user.username,
+            user_email=current_user.email,
+            full_name=current_user.full_name,
+            enable_asr=payload.enable_asr,
+            use_claude=payload.use_claude,
+            auto_repair=payload.auto_repair,
+            title_prefix="One-Click AI",
+        )
         return cp.model_dump(mode="json")
 
     def start_batch_async(
@@ -186,6 +294,8 @@ class JobService:
         """Queue all videos in user's input folder to run sequentially in background worker."""
         self.profile_service.load_profile_for_user(payload.profile_name, current_user)
         mgr = self.manager_for_user(current_user)
+        self._enforce_concurrency_and_quota(mgr, current_user)
+
         user_input = self.workspace_service.user_input_dir(current_user)
         videos = mgr.scan_input_videos(user_input)
         allow_auto_export = bool(payload.auto_export and current_user.role == "admin")
@@ -204,6 +314,8 @@ class JobService:
 
         user_id = current_user.id
         username = current_user.username
+        user_email = current_user.email
+        full_name = current_user.full_name
         enable_asr = payload.enable_asr
         use_claude = payload.use_claude
         auto_repair = payload.auto_repair
@@ -222,7 +334,14 @@ class JobService:
                     if done_cp.status == "completed":
                         succeeded += 1
                     self._record_completed_job_in_db(
-                        done_cp, user_id=user_id, username=username, title_prefix="Batch"
+                        done_cp,
+                        user_id=user_id,
+                        username=username,
+                        user_email=user_email,
+                        full_name=full_name,
+                        title_prefix="Batch",
+                        enable_asr=enable_asr,
+                        use_claude=use_claude,
                     )
                 except Exception as exc:
                     logger.exception("Async batch job %s crashed: %s", jid, exc)
@@ -248,6 +367,8 @@ class JobService:
     def run_batch(self, payload: BatchRunRequest, current_user: UserModel) -> dict[str, Any]:
         self.profile_service.load_profile_for_user(payload.profile_name, current_user)
         mgr = self.manager_for_user(current_user)
+        self._enforce_concurrency_and_quota(mgr, current_user)
+
         user_input = self.workspace_service.user_input_dir(current_user)
         allow_auto_export = bool(payload.auto_export and current_user.role == "admin")
 

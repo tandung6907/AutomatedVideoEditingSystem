@@ -3,132 +3,131 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Video Editing Automation — VideoAI Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261214b" onerror="this.onerror=null;this.href='./styles.css';" />
+  <title>Framemint — AI Video Editing Automation</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20261214c" onerror="this.onerror=null;this.href='./styles.css';" />
   <!--__PY_BOOTSTRAP__-->
 </head>
 <body>
   <!-- ================================================================ -->
-  <!-- AUTH VIEW (Minimalist Light Sign-Up / Sign-In)                   -->
+  <!-- AUTH VIEW (Framemint Warm Minimalist Sign-Up / Sign-In / OTP)    -->
   <!-- ================================================================ -->
   <div id="auth-view" class="auth-shell">
-    <div class="auth-container">
-      <div class="auth-hero">
-        <div class="brand-lockup">
-          <div class="brand-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="4" width="18" height="16" rx="3" />
-              <path d="M10 9l5 3-5 3V9z" fill="currentColor" stroke="none" />
-            </svg>
-          </div>
-          <div>
-            <span class="brand-name">VideoAI Studio</span>
-            <span class="brand-sub">Trình dựng video AI tự động</span>
-          </div>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M9 7.5l8 4.5-8 4.5V7.5z" fill="currentColor" />
+          </svg>
         </div>
-
-        <h1 class="hero-title">Dựng video chuyên nghiệp trong vài phút.</h1>
-        <p class="hero-desc">
-          Tải video thô, học phong cách dựng một lần và để AI tự động cắt khoảng lặng, chọn Hook mở đầu, căn khung hình 9:16 / 16:9 / 1:1 và xuất file về máy.
-        </p>
-
-        <div class="feature-pills">
-          <div class="feature-item">
-            <span class="feature-dot indigo"></span>
-            <div>
-              <strong>Học phong cách 1 lần</strong>
-              <p>Tách biệt hoàn toàn quy tắc dựng khỏi nội dung video mẫu.</p>
-            </div>
-          </div>
-          <div class="feature-item">
-            <span class="feature-dot teal"></span>
-            <div>
-              <strong>Cắt cảnh &amp; Smart Reframe</strong>
-              <p>Tự động giữ chủ thể ở tâm khung hình cho TikTok, Reels &amp; YouTube.</p>
-            </div>
-          </div>
-          <div class="feature-item">
-            <span class="feature-dot amber"></span>
-            <div>
-              <strong>Phân quyền đội nhóm RBAC</strong>
-              <p>Bảo mật JWT, lưu lịch sử dự án và tự động lưu file về máy tính.</p>
-            </div>
-          </div>
-        </div>
-
-        <div id="quick-demo-box" class="demo-admin-card">
-          <div>
-            <strong>Dùng thử ngay với tài khoản Quản trị</strong>
-            <p>Tài khoản mẫu: <code>admin</code> / <code>Admin@123</code></p>
-          </div>
-          <button id="btn-fill-admin" class="btn btn-soft btn-sm" type="button">Điền nhanh Admin</button>
+        <div>
+          <strong class="brand-wordmark">Framemint</strong>
+          <span class="brand-tagline">Dựng video tự động bằng AI</span>
         </div>
       </div>
 
-      <div class="auth-panel">
-        <div class="auth-tabs" role="tablist">
-          <button id="tab-btn-register" class="auth-tab-btn active" type="button" data-auth-tab="register">Đăng ký</button>
-          <button id="tab-btn-login" class="auth-tab-btn" type="button" data-auth-tab="login">Đăng nhập</button>
+      <div class="auth-tabs" role="tablist">
+        <button id="tab-btn-register" class="auth-tab-btn active" type="button" data-auth-tab="register">Đăng ký</button>
+        <button id="tab-btn-login" class="auth-tab-btn" type="button" data-auth-tab="login">Đăng nhập</button>
+      </div>
+
+      <form id="register-form" class="auth-form">
+        <div class="form-head">
+          <h1>Tạo tài khoản Framemint</h1>
+          <p>Dựng video ngắn chuẩn phong cách chỉ trong vài phút.</p>
         </div>
+        <label class="field">
+          <span>Tên đăng nhập</span>
+          <input id="reg-username" type="text" placeholder="vd: nguyen_van_a" minlength="3" maxlength="50" pattern="[a-zA-Z0-9_.-]{3,50}" required />
+        </label>
+        <label class="field">
+          <span>Email</span>
+          <input id="reg-email" type="email" placeholder="vd: tenban@gmail.com" required />
+        </label>
+        <label class="field">
+          <span>Họ và tên</span>
+          <input id="reg-fullname" type="text" placeholder="vd: Nguyễn Văn A" minlength="2" maxlength="120" required />
+        </label>
+        <label class="field">
+          <span>Mật khẩu</span>
+          <input id="reg-password" type="password" placeholder="Tối thiểu 6 ký tự..." minlength="6" maxlength="72" required />
+        </label>
+        <label class="terms-row">
+          <input id="reg-terms" type="checkbox" checked required />
+          <span>Tôi đồng ý với <button id="btn-open-terms" type="button" class="link-btn">Điều khoản sử dụng &amp; Cam kết bản quyền</button> của Framemint.</span>
+        </label>
+        <button class="btn btn-primary btn-full" type="submit">Bắt đầu sáng tạo</button>
+      </form>
 
-        <form id="register-form" class="auth-form">
-          <div class="form-head">
-            <h2>Tạo tài khoản mới</h2>
-            <p>Tài khoản mới mặc định có quyền <strong>Viewer</strong>.</p>
-          </div>
-          <label class="field">
-            <span>Tên đăng nhập</span>
-            <input id="reg-username" type="text" placeholder="vd: nguyen_van_a" minlength="3" maxlength="50" pattern="[a-zA-Z0-9_.-]{3,50}" required />
-          </label>
-          <label class="field">
-            <span>Email</span>
-            <input id="reg-email" type="email" placeholder="vd: user@example.com" required />
-          </label>
-          <label class="field">
-            <span>Họ và tên</span>
-            <input id="reg-fullname" type="text" placeholder="vd: Nguyễn Văn A" minlength="2" maxlength="120" required />
-          </label>
-          <label class="field">
-            <span>Mật khẩu</span>
-            <input id="reg-password" type="password" placeholder="Tối thiểu 6 ký tự..." minlength="6" maxlength="72" required />
-          </label>
-          <button class="btn btn-primary btn-full" type="submit">Bắt đầu sáng tạo</button>
-        </form>
+      <form id="verify-email-form" class="auth-form hidden">
+        <div class="form-head">
+          <h1>Xác thực Email thật</h1>
+          <p>Nhập mã OTP 6 số đã gửi tới <strong id="verify-target-email">--</strong>.</p>
+        </div>
+        <label class="field">
+          <span>Mã OTP (6 chữ số)</span>
+          <input id="verify-otp-code" type="text" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="123456" required />
+        </label>
+        <button class="btn btn-primary btn-full" type="submit">Xác thực &amp; Vào Studio</button>
+        <button id="btn-resend-otp" class="btn btn-outline btn-full" type="button">Gửi lại mã OTP</button>
+      </form>
 
-        <form id="login-form" class="auth-form hidden">
-          <div class="form-head">
-            <h2>Chào mừng trở lại</h2>
-            <p>Đăng nhập để mở không gian dựng video của bạn.</p>
-          </div>
-          <label class="field">
-            <span>Tên đăng nhập hoặc Email</span>
-            <input id="login-identifier" type="text" placeholder="admin hoặc email@example.com" required />
-          </label>
-          <label class="field">
-            <span>Mật khẩu</span>
-            <input id="login-password" type="password" placeholder="Nhập mật khẩu..." required />
-          </label>
-          <button class="btn btn-primary btn-full" type="submit">Đăng nhập vào Studio</button>
-        </form>
+      <form id="login-form" class="auth-form hidden">
+        <div class="form-head">
+          <h1>Chào mừng trở lại</h1>
+          <p>Đăng nhập để mở không gian dựng video của bạn.</p>
+        </div>
+        <label class="field">
+          <span>Tên đăng nhập hoặc Email</span>
+          <input id="login-identifier" type="text" placeholder="tenban@gmail.com" required />
+        </label>
+        <label class="field">
+          <span>Mật khẩu</span>
+          <input id="login-password" type="password" placeholder="Nhập mật khẩu..." required />
+        </label>
+        <button class="btn btn-primary btn-full" type="submit">Đăng nhập vào Framemint</button>
+      </form>
 
-        <div id="auth-feedback" class="feedback-box hidden" role="alert"></div>
+      <div id="auth-feedback" class="feedback-box hidden" role="alert"></div>
+    </div>
+  </div>
+
+  <!-- Terms Modal -->
+  <div id="terms-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="terms-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="terms-modal-title">Điều khoản sử dụng &amp; Bản quyền</h2>
+        <button id="btn-close-terms" class="icon-btn" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <div id="terms-modal-body" class="modal-body">Đang tải điều khoản...</div>
+      <div class="modal-foot">
+        <button id="btn-accept-terms-modal" class="btn btn-primary btn-sm" type="button">Đã hiểu &amp; Đồng ý</button>
       </div>
     </div>
   </div>
 
   <!-- ================================================================ -->
-  <!-- VIDEO EDITOR STUDIO VIEW (CapCut / Canva Light Minimalist)       -->
+  <!-- FRAMEMINT STUDIO (Desktop + Tablet + Mobile Responsive)          -->
   <!-- ================================================================ -->
   <div id="dashboard-view" class="studio-app hidden">
     <!-- Top Studio Header -->
     <header class="studio-topbar">
       <div class="topbar-left">
+        <button id="btn-mobile-drawer" class="icon-btn mobile-only-btn" type="button" aria-label="Mở thư viện">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
         <div class="brand-mini">
-          <span class="brand-mini-icon">▶</span>
-          <strong>VideoAI Studio</strong>
+          <span class="brand-badge sm" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path d="M9 7.5l8 4.5-8 4.5V7.5z" fill="currentColor" />
+            </svg>
+          </span>
+          <strong class="brand-name-text">Framemint</strong>
         </div>
-        <span class="divider-v"></span>
-        <div class="project-pill" id="active-project-badge">Chưa chọn video</div>
+        <div class="project-pill" id="active-project-badge">Video chưa đặt tên</div>
       </div>
 
       <div class="topbar-center">
@@ -140,115 +139,158 @@
       </div>
 
       <div class="topbar-right">
-        <button id="btn-render-roughcut" class="btn btn-primary btn-sm" type="button" disabled>
+        <button id="btn-undo-action" class="icon-btn desktop-only-btn" type="button" title="Hoàn tác phân đoạn" aria-label="Hoàn tác">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M9 14L4 9l5-5" />
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+          </svg>
+        </button>
+        <button id="btn-redo-action" class="icon-btn desktop-only-btn" type="button" title="Làm lại" aria-label="Làm lại">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M15 14l5-5-5-5" />
+            <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+          </svg>
+        </button>
+
+        <button id="btn-render-roughcut" class="btn btn-primary btn-sm export-cta" type="button" disabled>
           <svg class="ico-sm" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <polyline points="7 10 12 15 17 10" />
             <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
-          Xuất Video
+          <span class="export-label-full">Xuất video</span>
+          <span class="export-label-short">Xuất</span>
         </button>
 
-        <div id="user-header-chip" class="user-chip hidden">
-          <span id="user-avatar" class="avatar-circle">U</span>
-          <div class="user-meta">
-            <strong id="user-display-name">--</strong>
-            <span id="user-role-badge" class="role-badge viewer">viewer</span>
+        <div class="avatar-menu-wrap">
+          <button id="user-header-chip" class="avatar-trigger hidden" type="button" aria-label="Tài khoản">
+            <span id="user-avatar" class="avatar-circle">D</span>
+          </button>
+          <div id="account-popover" class="account-popover hidden">
+            <div class="acc-head">
+              <strong id="user-display-name">--</strong>
+              <span id="user-role-badge" class="chip">member</span>
+            </div>
+            <div id="user-quota-summary" class="acc-quota muted-sm">Đang tải hạn mức...</div>
+            <div class="acc-actions">
+              <button id="btn-wipe-account-data" class="btn btn-danger-outline btn-xs btn-full" type="button">Xóa toàn bộ dữ liệu của tôi</button>
+              <button id="btn-logout" class="btn btn-outline btn-xs btn-full" type="button">Đăng xuất</button>
+            </div>
           </div>
-          <button id="btn-logout" class="btn btn-ghost btn-sm" type="button">Thoát</button>
         </div>
       </div>
     </header>
 
-    <div id="studio-diagnostics-banner" class="diagnostics-banner hidden" role="status"></div>
-
-    <!-- Main 3-Column Studio Body -->
+    <!-- Main 3-Column Studio Workspace -->
     <div class="studio-workspace">
-      <!-- Left Navigation Rail -->
+      <!-- Left Icon Rail -->
       <nav class="tool-rail" aria-label="Công cụ dựng video">
         <button class="rail-btn active" type="button" data-rail-tab="media">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <rect x="3" y="5" width="18" height="14" rx="2" />
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="5" width="18" height="14" rx="2.5" />
             <path d="M10 9l5 3-5 3V9z" />
           </svg>
           <span>Media</span>
         </button>
         <button class="rail-btn" type="button" data-rail-tab="analyze">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path d="M3 12h4l3-7 4 14 3-7h4" />
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z" />
           </svg>
-          <span>Phân tích</span>
-        </button>
-        <button class="rail-btn" type="button" data-rail-tab="styles">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path d="M12 3l2.2 4.5L19 9.7l-3.5 3.4.8 4.9L12 15.7 7.7 18l.8-4.9L5 9.7l4.8-2.2L12 3z" />
-          </svg>
-          <span>Phong cách</span>
+          <span>Trợ lý AI</span>
         </button>
         <button class="rail-btn" type="button" data-rail-tab="memory">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path d="M12 2a7 7 0 0 1 7 7c0 2.7-1.5 5-3.8 6.2V18a2 2 0 0 1-2 2h-2.4a2 2 0 0 1-2-2v-2.8C6.5 14 5 11.7 5 9a7 7 0 0 1 7-7z" />
-            <line x1="9" y1="22" x2="15" y2="22" />
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M4 7V5h16v2M12 5v14M9 19h6" />
           </svg>
-          <span>Quy tắc AI</span>
+          <span>Phụ đề</span>
         </button>
         <button class="rail-btn" type="button" data-rail-tab="export">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z" />
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
           </svg>
-          <span>Xuất file</span>
+          <span>Âm thanh</span>
+        </button>
+        <button class="rail-btn" type="button" data-rail-tab="styles">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>Mẫu</span>
         </button>
         <button class="rail-btn" type="button" data-rail-tab="jobs">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <rect x="3" y="4" width="18" height="6" rx="2" />
             <rect x="3" y="14" width="18" height="6" rx="2" />
           </svg>
           <span>Batch</span>
         </button>
-        <button class="rail-btn" type="button" data-rail-tab="admin">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z" />
+        <button id="rail-btn-admin" class="rail-btn hidden" type="button" data-rail-tab="admin">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M5 20a7 7 0 0 1 14 0" />
           </svg>
           <span>Quản trị</span>
         </button>
       </nav>
 
-      <!-- Left Contextual Drawer -->
-      <aside class="tool-drawer">
-        <!-- DRAWER 1: MEDIA & PROJECTS -->
+      <!-- Left Contextual Drawer (Also becomes slide-over / bottom sheet on tablet/mobile) -->
+      <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+      <aside id="tool-drawer" class="tool-drawer">
+        <div class="sheet-handle-bar">
+          <span class="sheet-pill"></span>
+          <button id="btn-close-drawer" class="icon-btn" type="button" aria-label="Đóng bảng">✕</button>
+        </div>
+
+        <!-- DRAWER 1: MEDIA LIBRARY -->
         <section id="drawer-media" class="drawer-panel">
           <div class="drawer-header">
-            <h2>Kho Media</h2>
-            <button id="btn-scan-files" class="btn btn-ghost btn-xs" type="button">Làm mới</button>
+            <h2>Thư viện</h2>
+            <div class="btn-row">
+              <span id="media-count-badge" class="muted-sm">0 video</span>
+              <button id="btn-scan-files" class="btn btn-ghost btn-xs" type="button">Làm mới</button>
+            </div>
           </div>
 
           <div id="studio-lock-note" class="notice-banner hidden">
-            Tài khoản <strong>Viewer</strong> chỉ xem được media. Cần quyền <strong>Editor/Admin</strong> để tải lên và dựng video.
+            Tài khoản hiện tại ở chế độ xem. Liên hệ quản trị để nâng quyền dựng video.
           </div>
 
           <div id="upload-dropzone" class="upload-box">
-            <input id="studio-upload-input" type="file" accept=".mp4,.mov,.mkv,.webm,video/*" />
-            <div class="upload-box-copy">
-              <strong>Tải video lên từ máy tính</strong>
-              <span>Hỗ trợ MP4, MOV, MKV, WEBM</span>
+            <input id="studio-upload-input" class="hidden-file-input" type="file" accept=".mp4,.mov,.mkv,.webm,.avi,video/*" />
+            <div class="upload-icon-circle" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 17V5" />
+                <polyline points="7 10 12 5 17 10" />
+                <path d="M5 19h14" />
+              </svg>
             </div>
-            <button id="btn-studio-upload" class="btn btn-soft btn-sm" type="button">Tải lên</button>
+            <div class="upload-box-copy">
+              <strong>Kéo thả video vào đây</strong>
+              <span>MP4, MOV, MKV, WEBM</span>
+            </div>
+            <button id="btn-studio-upload" class="btn btn-outline btn-sm" type="button">Chọn từ máy tính</button>
           </div>
 
-          <div class="drawer-section-title">Video đầu vào (<code>input/</code>)</div>
-          <div id="media-input-list" class="media-cards">
+          <div class="drawer-section-title">Gần đây</div>
+          <div id="media-input-list" class="media-thumb-grid">
             <p class="muted-sm">Đang tải danh sách video...</p>
           </div>
 
-          <div class="drawer-section-title">Lịch sử gần nhất (tối đa 5)</div>
-          <div class="mini-tabs">
-            <button class="mini-tab active" type="button" data-video-tab="editing">Đang dựng (<span id="count-db-editing">0</span>)</button>
-            <button class="mini-tab" type="button" data-video-tab="exported">Đã xuất (<span id="count-db-exported">0</span>)</button>
-          </div>
-          <div id="video-history-list" class="media-cards compact"></div>
+          <details class="json-collapse">
+            <summary>Lịch sử dựng gần nhất</summary>
+            <div class="mini-tabs" style="margin-top:8px;">
+              <button class="mini-tab active" type="button" data-video-tab="editing">Đang dựng (<span id="count-db-editing">0</span>)</button>
+              <button class="mini-tab" type="button" data-video-tab="exported">Đã xuất (<span id="count-db-exported">0</span>)</button>
+            </div>
+            <div id="video-history-list" class="media-cards compact" style="margin-top:8px;"></div>
+          </details>
         </section>
 
-        <!-- DRAWER 2: VIDEO ANALYSIS (DAYS 2-3) -->
+        <!-- DRAWER 2: VIDEO ANALYSIS -->
         <section id="drawer-analyze" class="drawer-panel hidden">
           <div class="drawer-header">
             <h2>Phân tích AI</h2>
@@ -257,104 +299,38 @@
           <p class="drawer-desc">Trích xuất cảnh cắt, màu sắc, chuyển động camera, âm lượng LUFS, nhịp beat, khoảng lặng và phụ đề.</p>
 
           <div class="kpi-grid">
-            <div class="kpi-card">
-              <span>Khung hình</span>
-              <strong id="an-res-fps">--</strong>
-            </div>
-            <div class="kpi-card">
-              <span>Cảnh &amp; Nhịp</span>
-              <strong id="an-scenes">--</strong>
-            </div>
-            <div class="kpi-card">
-              <span>Âm thanh / BPM</span>
-              <strong id="an-audio">--</strong>
-            </div>
-            <div class="kpi-card">
-              <span>Khoảng lặng</span>
-              <strong id="an-silence">--</strong>
-            </div>
+            <div class="kpi-card"><span>Khung hình</span><strong id="an-res-fps">--</strong></div>
+            <div class="kpi-card"><span>Cảnh &amp; Nhịp</span><strong id="an-scenes">--</strong></div>
+            <div class="kpi-card"><span>Âm thanh / BPM</span><strong id="an-audio">--</strong></div>
+            <div class="kpi-card"><span>Khoảng lặng</span><strong id="an-silence">--</strong></div>
           </div>
 
           <div class="drawer-section-title">Bảng màu &amp; Chuyển động</div>
           <div id="an-colors-row" class="chips-wrap">
             <span class="chip">Chưa phân tích</span>
           </div>
-
-          <div id="studio-analyze-status" class="muted-sm">Chọn một video từ Kho Media rồi nhấn Phân tích.</div>
+          <div id="studio-analyze-status" class="muted-sm">Chọn một video từ Thư viện rồi nhấn Phân tích.</div>
 
           <details class="json-collapse">
-            <summary>Xem chi tiết dữ liệu JSON (4 phần)</summary>
+            <summary>Xem chi tiết JSON (4 phần)</summary>
             <pre id="studio-analysis-output" class="code-box">Chưa có dữ liệu phân tích...</pre>
           </details>
         </section>
 
-        <!-- DRAWER 3: STYLES & ONE-TIME LEARNING (DAY 4) -->
-        <section id="drawer-styles" class="drawer-panel hidden">
-          <div class="drawer-header">
-            <h2>Phong cách dựng</h2>
-            <button id="btn-reload-profiles" class="btn btn-ghost btn-xs" type="button">Tải lại</button>
-          </div>
-
-          <div id="profiles-list" class="profile-cards">
-            <p class="muted-sm">Đang nạp danh sách phong cách...</p>
-          </div>
-
-          <div class="drawer-divider"></div>
-
-          <div class="drawer-section-title">Học phong cách từ video mẫu (1 lần)</div>
-          <form id="studio-learn-form" class="stack-sm">
-            <input id="learn-profile-name" type="text" placeholder="Mã profile (vd: tiktok_nhanh)" pattern="[a-zA-Z0-9_-]{2,64}" required />
-            <input id="learn-display-name" type="text" placeholder="Tên hiển thị (vd: TikTok Nhanh)" />
-            <label class="check-row">
-              <input id="chk-learn-overwrite" type="checkbox" />
-              <span>Ghi đè nếu trùng (tự backup bản cũ)</span>
-            </label>
-            <button id="btn-learn-style" class="btn btn-primary btn-sm btn-full" type="submit">Học Style từ Video đang chọn</button>
-          </form>
-
-          <details class="json-collapse">
-            <summary>Tạo nhanh hoặc kiểm tra Profile (JSON / YAML)</summary>
-            <form id="create-profile-form" class="stack-sm" style="margin-top:8px;">
-              <input id="new-profile-name" type="text" placeholder="Mã profile mới" pattern="[a-zA-Z0-9_-]{2,64}" required />
-              <input id="new-profile-display" type="text" placeholder="Tên hiển thị" required />
-              <select id="new-profile-ratio" aria-label="Tỷ lệ mặc định">
-                <option value="9:16">9:16 (Dọc)</option>
-                <option value="16:9">16:9 (Ngang)</option>
-                <option value="1:1">1:1 (Vuông)</option>
-              </select>
-              <button id="btn-create-profile" class="btn btn-soft btn-sm" type="submit">Tạo từ mẫu chuẩn</button>
-              <div id="create-profile-status" class="muted-sm"></div>
-            </form>
-            <div class="btn-row" style="margin-top:8px;">
-              <button id="btn-check-profile-integrity" class="btn btn-ghost btn-xs" type="button">Kiểm tra 5 file</button>
-              <button id="btn-export-profile-yaml" class="btn btn-ghost btn-xs" type="button">Xem YAML</button>
-              <button id="btn-list-profile-backups" class="btn btn-ghost btn-xs" type="button">Backups</button>
-            </div>
-            <div class="inline-2" style="margin-top:8px;">
-              <select id="profile-backup-select" aria-label="Chọn bản backup">
-                <option value="">-- Chọn bản backup --</option>
-              </select>
-              <button id="btn-rollback-profile" class="btn btn-soft btn-xs" type="button">Rollback</button>
-            </div>
-            <pre id="profile-detail-output" class="code-box">Chọn một phong cách để xem thông số...</pre>
-          </details>
-          <pre id="studio-learn-output" class="code-box hidden"></pre>
-        </section>
-
-        <!-- DRAWER 4: PERSISTENT MEMORY (DAY 4) -->
+        <!-- DRAWER 3: SUBTITLE & AI MEMORY RULES -->
         <section id="drawer-memory" class="drawer-panel hidden">
           <div class="drawer-header">
-            <h2>Quy tắc ghi nhớ AI</h2>
+            <h2>Phụ đề &amp; Quy tắc AI</h2>
             <button id="btn-reload-memory" class="btn btn-ghost btn-xs" type="button">Tải lại</button>
           </div>
-          <p class="drawer-desc">AI luôn ghi nhớ các quy tắc sở thích này khi lập kế hoạch dựng cho những video sau.</p>
+          <p class="drawer-desc">AI luôn ghi nhớ các quy tắc sở thích này khi chia câu, highlight từ khóa và lập kế hoạch dựng.</p>
 
           <form id="memory-pref-form" class="stack-sm">
-            <input id="memory-pref-text" type="text" placeholder="vd: Giữ padding 100ms, không zoom đoạn chậm" minlength="3" required />
+            <input id="memory-pref-text" type="text" placeholder="vd: Giữ padding 100ms, phụ đề 4 từ/dòng" minlength="3" required />
             <div class="inline-2">
               <select id="memory-pref-category" aria-label="Nhóm quy tắc">
-                <option value="pacing">Nhịp cắt</option>
                 <option value="subtitle">Phụ đề</option>
+                <option value="pacing">Nhịp cắt</option>
                 <option value="audio">Âm thanh</option>
                 <option value="general">Tổng quát</option>
               </select>
@@ -368,84 +344,130 @@
           <div id="memory-assets-badges" class="chips-wrap"></div>
         </section>
 
-        <!-- DRAWER 5: AUTO-EXPORT & OUTPUT FILES -->
+        <!-- DRAWER 4: AUDIO & LOCAL FOLDER EXPORT -->
         <section id="drawer-export" class="drawer-panel hidden">
           <div class="drawer-header">
-            <h2>Thư mục Xuất &amp; Thành phẩm</h2>
+            <h2>Âm thanh &amp; Lưu trữ</h2>
           </div>
 
           <div class="user-folder-card stack-sm">
-            <div class="drawer-section-title" style="margin-top:0;">Lưu vào thư mục máy tính của bạn</div>
-            <p class="drawer-desc">Mọi tài khoản đều có thể chọn thư mục riêng trên máy để lưu trực tiếp video &amp; báo cáo QC.</p>
-            <div class="btn-row">
-              <button id="btn-pick-user-folder" class="btn btn-primary btn-sm" type="button">📂 Chọn thư mục lưu trên máy bạn</button>
-            </div>
+            <div class="drawer-section-title" style="margin-top:0;">Lưu vào thư mục máy của bạn</div>
+            <p class="drawer-desc">Mỗi người dùng tự chọn thư mục riêng trên máy để lưu trực tiếp video và báo cáo QC.</p>
+            <button id="btn-pick-user-folder" class="btn btn-primary btn-sm btn-full" type="button">📂 Chọn thư mục lưu trên máy bạn</button>
             <div class="chips-wrap">
               <span class="chip" id="user-local-folder-badge">Chưa chọn thư mục</span>
             </div>
             <label class="check-row">
               <input id="chk-auto-save-browser-folder" type="checkbox" checked />
-              <span>Tự động lưu video + QC vào thư mục đã chọn sau khi dựng</span>
+              <span>Tự động lưu vào thư mục đã chọn sau khi dựng</span>
             </label>
-            <button id="btn-save-rendered-to-folder" class="btn btn-soft btn-xs btn-full" type="button" disabled>💾 Lưu video đang xem về thư mục máy bạn</button>
+            <button id="btn-save-rendered-to-folder" class="btn btn-outline btn-xs btn-full" type="button" disabled>💾 Lưu video đang xem về máy bạn</button>
+          </div>
+
+          <div id="export-config-lock-note" class="notice-banner hidden">
+            Cài đặt thư mục máy chủ dành riêng cho Quản trị viên.
+          </div>
+
+          <details class="json-collapse">
+            <summary>Thư mục Auto-Export máy chủ (Admin)</summary>
+            <form id="export-dir-form" class="stack-sm" style="margin-top:8px;">
+              <input id="export-dir-input" type="text" placeholder="D:\Videos\Framemint" required />
+              <div class="btn-row">
+                <button id="btn-browse-server-export-dir" class="btn btn-outline btn-xs" type="button">📂 Duyệt thư mục</button>
+                <button id="btn-save-export-dir" class="btn btn-primary btn-xs" type="submit">Lưu</button>
+                <button id="btn-test-export" class="btn btn-outline btn-xs" type="button">Test</button>
+              </div>
+            </form>
+            <div class="chips-wrap" style="margin-top:8px;">
+              <span class="chip" id="export-exists-badge">Tồn tại: --</span>
+              <span class="chip" id="export-writable-badge">Quyền ghi: --</span>
+              <span class="chip" id="export-source-badge">Nguồn: --</span>
+            </div>
+            <pre id="export-log" class="code-box hidden"></pre>
+          </details>
+
+          <div class="drawer-section-title">Video đã dựng</div>
+          <div id="media-output-list" class="media-cards">
+            <p class="muted-sm">Chưa có video nào được xuất.</p>
+          </div>
+        </section>
+
+        <!-- DRAWER 5: STYLE PROFILES & TEMPLATES -->
+        <section id="drawer-styles" class="drawer-panel hidden">
+          <div class="drawer-header">
+            <h2>Mẫu &amp; Phong cách</h2>
+            <button id="btn-reload-profiles" class="btn btn-ghost btn-xs" type="button">Tải lại</button>
+          </div>
+
+          <div id="profiles-list" class="profile-cards">
+            <p class="muted-sm">Đang nạp danh sách phong cách...</p>
           </div>
 
           <div class="drawer-divider"></div>
 
-          <div id="export-config-lock-note" class="notice-banner hidden">
-            Chỉ tài khoản <strong>Admin</strong> được thay đổi đường dẫn thư mục Auto-Export của máy chủ.
-          </div>
-
-          <form id="export-dir-form" class="stack-sm">
-            <label class="field-sm">
-              <span>Thư mục tự động lưu phía máy chủ (Admin):</span>
-              <input id="export-dir-input" type="text" placeholder="D:\Videos\AI_Edited" required />
+          <div class="drawer-section-title">Học phong cách từ video mẫu (1 lần)</div>
+          <form id="studio-learn-form" class="stack-sm">
+            <input id="learn-profile-name" type="text" placeholder="Mã mẫu (vd: tiktok_nhanh)" pattern="[a-zA-Z0-9_-]{2,64}" required />
+            <input id="learn-display-name" type="text" placeholder="Tên hiển thị (vd: TikTok Nhanh)" />
+            <label class="check-row">
+              <input id="chk-learn-overwrite" type="checkbox" />
+              <span>Ghi đè nếu trùng (tự backup bản cũ)</span>
             </label>
-            <div class="btn-row">
-              <button id="btn-browse-server-export-dir" class="btn btn-soft btn-sm" type="button">📂 Duyệt thư mục</button>
-              <button id="btn-save-export-dir" class="btn btn-primary btn-sm" type="submit">Lưu đường dẫn</button>
-              <button id="btn-test-export" class="btn btn-soft btn-sm" type="button">Test ghi</button>
-            </div>
+            <button id="btn-learn-style" class="btn btn-primary btn-sm btn-full" type="submit">Học Style từ Video đang chọn</button>
           </form>
 
-          <div class="chips-wrap">
-            <span class="chip" id="export-exists-badge">Tồn tại: --</span>
-            <span class="chip" id="export-writable-badge">Quyền ghi: --</span>
-            <span class="chip" id="export-source-badge">Nguồn: --</span>
-          </div>
-
-          <div class="drawer-section-title">Video đã dựng (<code>output/</code> &amp; máy tính)</div>
-          <div id="media-output-list" class="media-cards">
-            <p class="muted-sm">Chưa có video nào được xuất.</p>
-          </div>
-          <pre id="export-log" class="code-box hidden"></pre>
+          <details class="json-collapse">
+            <summary>Tạo nhanh, Backup &amp; YAML</summary>
+            <form id="create-profile-form" class="stack-sm" style="margin-top:8px;">
+              <input id="new-profile-name" type="text" placeholder="Mã mẫu mới" pattern="[a-zA-Z0-9_-]{2,64}" required />
+              <input id="new-profile-display" type="text" placeholder="Tên hiển thị" required />
+              <select id="new-profile-ratio" aria-label="Tỷ lệ mặc định">
+                <option value="9:16">9:16 (Dọc)</option>
+                <option value="16:9">16:9 (Ngang)</option>
+                <option value="1:1">1:1 (Vuông)</option>
+              </select>
+              <button id="btn-create-profile" class="btn btn-outline btn-sm" type="submit">Tạo từ mẫu chuẩn</button>
+              <div id="create-profile-status" class="muted-sm"></div>
+            </form>
+            <div class="btn-row" style="margin-top:8px;">
+              <button id="btn-check-profile-integrity" class="btn btn-ghost btn-xs" type="button">Kiểm tra 5 file</button>
+              <button id="btn-export-profile-yaml" class="btn btn-ghost btn-xs" type="button">Xem YAML</button>
+              <button id="btn-list-profile-backups" class="btn btn-ghost btn-xs" type="button">Backups</button>
+            </div>
+            <div class="inline-2" style="margin-top:8px;">
+              <select id="profile-backup-select" aria-label="Chọn bản backup">
+                <option value="">-- Chọn bản backup --</option>
+              </select>
+              <button id="btn-rollback-profile" class="btn btn-outline btn-xs" type="button">Rollback</button>
+            </div>
+            <pre id="profile-detail-output" class="code-box">Chọn một phong cách để xem thông số...</pre>
+          </details>
+          <pre id="studio-learn-output" class="code-box hidden"></pre>
         </section>
 
-        <!-- DRAWER 5B: BATCH PROCESSING & RESUMABLE CHECKPOINTS (DAY 7) -->
+        <!-- DRAWER 6: BATCH PROCESSING -->
         <section id="drawer-jobs" class="drawer-panel hidden">
           <div class="drawer-header">
-            <h2>Xử lý Hàng loạt (Batch)</h2>
+            <h2>Xử lý Hàng loạt</h2>
             <button id="btn-reload-jobs" class="btn btn-ghost btn-xs" type="button">Làm mới</button>
           </div>
-          <p class="drawer-desc">Tự động dựng tất cả video trong <code>input/</code> kèm checkpoint phục hồi khi gián đoạn.</p>
-          <button id="btn-run-batch" class="btn btn-primary btn-sm btn-full" type="button">Chạy Batch toàn bộ Input</button>
-          <div class="drawer-section-title">Tiến độ &amp; Checkpoints (<code>memory/jobs/</code>)</div>
+          <p class="drawer-desc">Tự động dựng tất cả video trong thư viện kèm checkpoint phục hồi khi gián đoạn.</p>
+          <button id="btn-run-batch" class="btn btn-primary btn-sm btn-full" type="button">Chạy Batch toàn bộ Video</button>
+          <div class="drawer-section-title">Tiến độ &amp; Checkpoints</div>
           <div id="jobs-list" class="media-cards">
-            <p class="muted-sm">Chưa có job batch nào.</p>
+            <p class="muted-sm">Chưa có tác vụ nào.</p>
           </div>
         </section>
 
-        <!-- DRAWER 6: ADMIN & RBAC -->
+        <!-- DRAWER 7: ADMIN (ADMIN ONLY) -->
         <section id="drawer-admin" class="drawer-panel hidden">
           <div class="drawer-header">
-            <h2>Quản trị &amp; Quyền hạn</h2>
+            <h2>Quản trị Hệ thống</h2>
             <button id="btn-reload-admin" class="btn btn-ghost btn-xs" type="button">Làm mới</button>
           </div>
 
           <div id="admin-restricted-card" class="stack-sm hidden">
-            <p class="drawer-desc">
-              Bạn đang đăng nhập với vai trò <strong id="restricted-role-name">--</strong>. Liên hệ Quản trị viên để được nâng quyền <strong>Editor</strong> hoặc <strong>Admin</strong>.
-            </p>
+            <p class="drawer-desc">Mục này chỉ dành cho Quản trị viên.</p>
             <div id="user-permissions-list" class="chips-wrap"></div>
           </div>
 
@@ -455,12 +477,7 @@
             <div class="table-wrap">
               <table class="mini-table">
                 <thead>
-                  <tr>
-                    <th>Tài khoản</th>
-                    <th>Vai trò</th>
-                    <th>Trạng thái</th>
-                    <th></th>
-                  </tr>
+                  <tr><th>Tài khoản</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr>
                 </thead>
                 <tbody id="admin-users-body"></tbody>
               </table>
@@ -468,15 +485,11 @@
           </div>
 
           <div id="admin-logs-card" class="stack-sm hidden">
-            <div class="drawer-section-title">Nhật ký hoạt động gần đây</div>
+            <div class="drawer-section-title">Nhật ký hoạt động</div>
             <div class="table-wrap">
               <table class="mini-table">
                 <thead>
-                  <tr>
-                    <th>User</th>
-                    <th>Thao tác</th>
-                    <th>Chi tiết</th>
-                  </tr>
+                  <tr><th>User</th><th>Thao tác</th><th>Chi tiết</th></tr>
                 </thead>
                 <tbody id="admin-audit-body"></tbody>
               </table>
@@ -492,124 +505,122 @@
             <button id="btn-view-source" class="source-btn active" type="button">Video gốc</button>
             <button id="btn-view-rendered" class="source-btn" type="button" disabled>Bản dựng AI</button>
           </div>
-
-          <div class="stage-meta">
-            <span class="stage-tag" id="stage-active-style">Style: sample_viral_tiktok</span>
-            <label class="check-inline">
-              <input id="chk-studio-asr" type="checkbox" checked />
-              <span>Whisper ASR</span>
-            </label>
-          </div>
+          <span class="stage-tag desktop-only-pill" id="stage-active-style">Phong cách: sample_viral_tiktok</span>
         </div>
 
         <div class="stage-viewport">
           <div id="preview-canvas-frame" class="canvas-frame" data-ratio="9:16">
             <video id="studio-video-player" class="hidden" controls playsinline></video>
             <div id="stage-empty-state" class="empty-stage">
-              <div class="empty-icon">🎬</div>
-              <h3>Chọn hoặc tải lên một video</h3>
-              <p>Tải video từ thanh bên trái để xem trước, phân tích AI và dựng khung hình tự động.</p>
+              <span class="stage-hook-pill">Hook</span>
+              <div class="stage-subject-orb" aria-hidden="true"></div>
+              <div class="stage-sub-sample">
+                Đừng bỏ lỡ <span class="hl-pill">phần</span><br /><span class="hl-pill">cuối</span>
+              </div>
             </div>
           </div>
+          <div id="stage-preview-caption" class="stage-caption">Xem trước · 9:16 · 00:00</div>
+          <button id="btn-mobile-ai-pill" class="mobile-ai-pill" type="button">
+            <span>✦</span> Dựng tự động bằng AI
+          </button>
         </div>
       </main>
 
-      <!-- Right AI Director & Inspector Panel -->
-      <aside class="studio-inspector">
-        <div class="inspector-card">
-          <div class="inspector-title">Trợ lý Dựng AI</div>
+      <!-- Right AI Assistant & Inspector Panel -->
+      <aside id="studio-inspector" class="studio-inspector">
+        <div class="inspector-card ai-assistant-card">
+          <div class="assistant-head">
+            <span class="sparkle-ico">✦</span>
+            <strong>Trợ lý AI</strong>
+          </div>
+          <p class="assistant-sub">Chọn phong cách, AI sẽ phân tích và dựng giúp bạn.</p>
 
-          <div class="step-box">
-            <span class="step-num">1</span>
-            <div class="step-body">
-              <strong>Phân tích nội dung video</strong>
-              <p>Tìm cảnh cắt, khoảng lặng &amp; từ khóa.</p>
+          <label class="field-sm">
+            <span>Phong cách</span>
+            <select id="studio-plan-profile" aria-label="Chọn phong cách"></select>
+          </label>
+
+          <div class="drawer-section-title" style="margin-top:4px;">Tự động áp dụng</div>
+          <label class="toggle-check-row">
+            <span>Phụ đề nổi bật từ khóa</span>
+            <input id="chk-full-subtitles" type="checkbox" checked />
+          </label>
+          <label class="toggle-check-row">
+            <span>Nhạc nền &amp; cân bằng âm lượng</span>
+            <input id="chk-full-audio" type="checkbox" checked />
+          </label>
+          <label class="toggle-check-row">
+            <span>Chỉnh màu &amp; chuyển cảnh</span>
+            <input id="chk-full-color" type="checkbox" checked />
+          </label>
+
+          <button id="btn-one-click-edit" class="btn btn-primary btn-full" type="button">
+            <span>✦</span> Dựng tự động bằng AI
+          </button>
+          <button id="btn-quick-preview" class="btn btn-outline btn-full" type="button">
+            Xem trước nhanh (540p)
+          </button>
+
+          <div id="job-progress-box" class="progress-box hidden">
+            <div class="progress-head">
+              <span id="job-progress-label">Đang chuẩn bị...</span>
+              <strong id="job-progress-pct">0%</strong>
             </div>
-            <button id="btn-studio-analyze-quick" class="btn btn-soft btn-xs" type="button">Chạy</button>
+            <div class="progress-track">
+              <div id="job-progress-bar" class="progress-fill" style="width:0%;"></div>
+            </div>
           </div>
 
-          <div class="step-box vertical">
-            <div class="step-row">
-              <span class="step-num">2</span>
-              <div class="step-body">
-                <strong>Áp dụng Phong cách &amp; Lập Plan</strong>
-              </div>
-            </div>
-            <select id="studio-plan-profile" aria-label="Chọn Editing Profile"></select>
-            <button id="btn-create-plan" class="btn btn-primary btn-sm btn-full" type="button">Lập kế hoạch Hook–Main–Ending</button>
-          </div>
+          <div id="studio-diagnostics-banner" class="amber-notice hidden" role="status"></div>
+        </div>
 
-          <div class="step-box vertical">
-            <div class="step-row">
-              <span class="step-num">3</span>
-              <div class="step-body">
-                <strong>Dựng Full AI &amp; Tự động lưu về máy</strong>
-              </div>
-            </div>
+        <details class="inspector-card json-collapse">
+          <summary>Tùy chọn nâng cao &amp; Lập Plan</summary>
+          <div class="stack-sm" style="margin-top:10px;">
+            <label class="check-row">
+              <input id="chk-studio-asr" type="checkbox" checked />
+              <span>Nhận diện giọng nói Whisper ASR</span>
+            </label>
             <label class="check-row">
               <input id="chk-roughcut-preview" type="checkbox" />
-              <span>Render nhanh (Preview 540p)</span>
+              <span>Chế độ Preview nhanh (540p)</span>
             </label>
             <label class="check-row">
               <input id="chk-roughcut-export" type="checkbox" checked />
-              <span>Lưu tự động vào thư mục máy tính</span>
-            </label>
-            <label class="check-row">
-              <input id="chk-full-subtitles" type="checkbox" checked />
-              <span>Phụ đề ASS highlight từ khóa</span>
-            </label>
-            <label class="check-row">
-              <input id="chk-full-audio" type="checkbox" checked />
-              <span>BGM Ducking &amp; Chuẩn hóa LUFS</span>
-            </label>
-            <label class="check-row">
-              <input id="chk-full-color" type="checkbox" checked />
-              <span>Color Grading &amp; Chuyển cảnh</span>
+              <span>Tự động xuất &amp; lưu file</span>
             </label>
             <label class="check-row">
               <input id="chk-full-repair" type="checkbox" checked />
-              <span>Safe Auto-Fix khi QC phát hiện lỗi</span>
+              <span>Safe Auto-Fix khi QC lỗi</span>
             </label>
-            <button id="btn-render-roughcut-side" class="btn btn-accent btn-sm btn-full" type="button" disabled>Dựng Full &amp; Xuất Video</button>
-            <button id="btn-one-click-edit" class="btn btn-primary btn-sm btn-full" type="button">One-Click Edit (Phân tích → Xuất)</button>
-            <div id="job-progress-box" class="progress-box hidden">
-              <div class="progress-head">
-                <span id="job-progress-label">Đang chuẩn bị...</span>
-                <strong id="job-progress-pct">0%</strong>
-              </div>
-              <div class="progress-track">
-                <div id="job-progress-bar" class="progress-fill" style="width:0%;"></div>
-              </div>
+            <div class="btn-row">
+              <button id="btn-studio-analyze-quick" class="btn btn-outline btn-xs" type="button">Phân tích</button>
+              <button id="btn-create-plan" class="btn btn-outline btn-xs" type="button">Lập Plan</button>
+              <button id="btn-estimate-cost" class="btn btn-outline btn-xs" type="button">Ước tính phí</button>
             </div>
+            <div id="cost-estimate-badge" class="muted-sm hidden"></div>
+            <button id="btn-render-roughcut-side" class="btn btn-primary btn-xs btn-full" type="button" disabled>Xuất theo Plan đã lập</button>
           </div>
-        </div>
+        </details>
 
-        <div class="inspector-card" id="qc-report-card">
-          <div class="inspector-title">
+        <details class="inspector-card json-collapse" id="qc-report-card">
+          <summary>
             <span>Quality Control (8 điểm)</span>
             <span id="qc-score-badge" class="chip">--</span>
+          </summary>
+          <div id="qc-checks-list" class="glance-list" style="margin-top:8px;">
+            <p class="muted-sm">Chưa có báo cáo QC.</p>
           </div>
-          <div id="qc-checks-list" class="glance-list">
-            <p class="muted-sm">Chưa có báo cáo QC. Xuất video hoặc nhấn Kiểm tra QC.</p>
-          </div>
-          <button id="btn-run-qc" class="btn btn-soft btn-xs btn-full" type="button" style="margin-top:8px;" disabled>Kiểm tra QC video đã xuất</button>
-        </div>
+          <button id="btn-run-qc" class="btn btn-outline btn-xs btn-full" type="button" style="margin-top:8px;" disabled>Kiểm tra QC video đã xuất</button>
+        </details>
 
-        <div class="inspector-card">
-          <div class="inspector-title">Chi tiết phân đoạn chọn</div>
-          <div id="segment-inspector" class="inspector-empty">
+        <details class="inspector-card json-collapse">
+          <summary>Chi tiết phân đoạn chọn</summary>
+          <div id="segment-inspector" class="inspector-empty" style="margin-top:8px;">
             Nhấp vào một khối trên Timeline bên dưới để xem và nhảy tới phân đoạn đó.
           </div>
-        </div>
-
-        <div class="inspector-card">
-          <div class="inspector-title">Thông số Phong cách</div>
-          <div id="profile-rules-glance" class="glance-list">
-            <div class="glance-row"><span>Nhịp cắt</span><strong>--</strong></div>
-            <div class="glance-row"><span>Phụ đề</span><strong>--</strong></div>
-            <div class="glance-row"><span>Audio Ducking</span><strong>--</strong></div>
-          </div>
-        </div>
+          <div id="profile-rules-glance" class="glance-list" style="margin-top:8px;"></div>
+        </details>
       </aside>
     </div>
 
@@ -617,40 +628,90 @@
     <footer class="timeline-dock">
       <div class="timeline-toolbar">
         <div class="transport-group">
-          <button id="btn-timeline-play" class="btn btn-soft btn-xs" type="button">▶ Phát / Tạm dừng</button>
+          <button id="btn-timeline-play" class="play-circle-btn" type="button" aria-label="Phát hoặc tạm dừng">▶</button>
           <span id="timeline-timecode" class="timecode">00:00.0 / 00:00.0</span>
+          <button id="btn-timeline-cut" class="icon-btn" type="button" title="Lập kế hoạch cắt cảnh">✂</button>
         </div>
         <div id="studio-plan-summary" class="timeline-summary">
-          Chưa lập kế hoạch dựng — Hãy tải video và nhấn "Lập kế hoạch Hook–Main–Ending".
+          Chọn video rồi nhấn "Dựng tự động bằng AI" hoặc ✂ để xem timeline Hook → Main → Ending.
         </div>
       </div>
 
+      <div class="timeline-ruler" aria-hidden="true">
+        <span>0:00</span><span>0:10</span><span>0:20</span><span>0:30</span><span>0:40</span>
+      </div>
+
       <div class="timeline-tracks">
+        <div id="timeline-playhead" class="timeline-playhead" style="left:22%;"></div>
         <div class="track-row">
-          <div class="track-label">Video AI</div>
+          <div class="track-label">Video</div>
           <div id="timeline-track-segments" class="track-lane">
-            <span class="track-placeholder">Phân đoạn Hook → Main → Ending sẽ hiển thị tại đây</span>
+            <div class="tl-demo-seg hook">Hook</div>
+            <div class="tl-demo-seg main">Main · Nội dung chính</div>
+            <div class="tl-demo-seg ending">Ending</div>
           </div>
         </div>
-        <div class="track-row">
-          <div class="track-label">Audio / Lặng</div>
+        <div class="track-row desktop-track-extra">
+          <div class="track-label">Phụ đề</div>
+          <div id="timeline-track-scenes" class="track-lane sub-lane">
+            <span class="tl-sub-chip">Xin chào</span>
+            <span class="tl-sub-chip">Đừng bỏ lỡ phần cuối</span>
+            <span class="tl-sub-chip">Mẹo số một</span>
+            <span class="tl-sub-chip">Cách làm rất đơn giản</span>
+            <span class="tl-sub-chip">Cảm ơn</span>
+          </div>
+        </div>
+        <div class="track-row desktop-track-extra">
+          <div class="track-label">Âm thanh</div>
           <div id="timeline-track-audio" class="track-lane audio-lane">
-            <span class="track-placeholder">Vùng khoảng lặng phát hiện được</span>
-          </div>
-        </div>
-        <div class="track-row">
-          <div class="track-label">Chuyển cảnh</div>
-          <div id="timeline-track-scenes" class="track-lane scene-lane">
-            <span class="track-placeholder">Các mốc cắt cảnh gốc</span>
+            <svg class="waveform-svg" viewBox="0 0 600 24" preserveAspectRatio="none" aria-hidden="true">
+              <polyline fill="none" stroke="#8b7ef5" stroke-width="1.5" points="0,12 18,5 36,19 54,8 72,17 90,4 108,20 126,9 144,16 162,6 180,18 198,7 216,17 234,5 252,19 270,8 288,16 306,4 324,20 342,9 360,17 378,6 396,18 414,7 432,16 450,5 468,19 486,8 504,17 522,6 540,18 558,8 576,16 600,12" />
+            </svg>
           </div>
         </div>
       </div>
     </footer>
+
+    <!-- Mobile Bottom Navigation Bar (<= 768px) -->
+    <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="Điều hướng di động">
+      <button class="mob-nav-btn" type="button" data-mob-tab="media">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" />
+          <line x1="20" y1="4" x2="8.12" y2="15.88" /><line x1="14.47" y1="14.48" x2="20" y2="20" /><line x1="8.12" y1="8.12" x2="12" y2="12" />
+        </svg>
+        <span>Cắt</span>
+      </button>
+      <button class="mob-nav-btn active" type="button" data-mob-tab="ai">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z" />
+        </svg>
+        <span>AI</span>
+      </button>
+      <button class="mob-nav-btn" type="button" data-mob-tab="memory">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M4 7V5h16v2M12 5v14M9 19h6" />
+        </svg>
+        <span>Phụ đề</span>
+      </button>
+      <button class="mob-nav-btn" type="button" data-mob-tab="export">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
+        </svg>
+        <span>Âm thanh</span>
+      </button>
+      <button class="mob-nav-btn" type="button" data-mob-tab="styles">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+        <span>Mẫu</span>
+      </button>
+    </nav>
   </div>
 
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=20261214b" onerror="this.onerror=null;const s=document.createElement('script');s.src='./app.js';document.body.appendChild(s);"></script>
+  <script src="/static/app.js?v=20261214c" onerror="this.onerror=null;const s=document.createElement('script');s.src='./app.js';document.body.appendChild(s);"></script>
 </body>
 </html>

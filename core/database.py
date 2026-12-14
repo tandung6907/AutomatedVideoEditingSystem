@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from models import (
@@ -15,8 +15,6 @@ from models import (
     EditingVideoModel,
     ExportedVideoModel,
     MAX_RECENT_VIDEOS,
-    UserModel,
-    utc_now,
 )
 
 
@@ -70,8 +68,31 @@ class DatabaseManager:
         )
 
     def init_db(self) -> None:
-        """Create all registered ORM tables if they do not exist."""
+        """Create all registered ORM tables and apply lightweight additive column upgrades."""
         Base.metadata.create_all(self.engine)
+        self._ensure_user_columns()
+
+    def _ensure_user_columns(self) -> None:
+        """Add new UserModel columns safely if an existing SQLite/Postgres DB lacks them."""
+        inspector = inspect(self.engine)
+        if "users" not in inspector.get_table_names():
+            return
+        existing = {col["name"] for col in inspector.get_columns("users")}
+        is_pg = not self.database_url.startswith("sqlite")
+        dt_type = "TIMESTAMP WITH TIME ZONE" if is_pg else "DATETIME"
+        bool_true = "TRUE" if is_pg else "1"
+        additions = [
+            ("email_verified", f"BOOLEAN NOT NULL DEFAULT {bool_true}"),
+            ("email_verified_at", dt_type),
+            ("verification_code_hash", "VARCHAR(255)"),
+            ("verification_expires_at", dt_type),
+            ("terms_accepted", f"BOOLEAN NOT NULL DEFAULT {bool_true}"),
+            ("terms_accepted_at", dt_type),
+        ]
+        with self.engine.begin() as conn:
+            for col_name, ddl in additions:
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {ddl}"))
 
     @contextmanager
     def session_scope(self) -> Iterator[Session]:

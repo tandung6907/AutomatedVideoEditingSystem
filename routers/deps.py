@@ -12,8 +12,11 @@ from claude_integration.claude_client import ClaudeClient
 from config.settings import Settings
 from core.auth import AuthError, PERMISSION_LABELS, decode_access_token, has_permission
 from core.database import DatabaseManager
+from core.email_service import EmailService
 from core.export_manager import ExportManager
+from core.quota import QuotaManager
 from core.rate_limiter import RateLimiter
+from core.storage import StorageService
 from memory.memory_store import MemoryStore
 from models import UserModel
 from services import (
@@ -46,6 +49,9 @@ class AppContext:
     memory_service: MemoryService
     studio_service: StudioService
     job_service: JobService | None = None
+    email_service: EmailService | None = None
+    quota_manager: QuotaManager | None = None
+    storage_service: StorageService | None = None
 
 
 def get_ctx(request: Request) -> AppContext:

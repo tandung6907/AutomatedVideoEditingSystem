@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timezone
+from datetime import timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func, select
@@ -15,22 +15,56 @@ from core.auth import (
     verify_password,
 )
 from core.database import DatabaseManager
-from models import AuditLogModel, UserModel, utc_now
+from core.email_service import (
+    EmailService,
+    generate_otp_code,
+    hash_otp_code,
+    is_disposable_email,
+    verify_email_domain_mx,
+    verify_otp_code,
+)
+from models import AuditLogModel, UserModel, ensure_utc, utc_now
 from schemas.auth import AuthTokenResponse, LoginRequest, RegisterRequest, UserPublic
 from services.exceptions import ServiceError
 
 
 class AuthService:
-    """Handles user registration, login, RBAC updates, and audit logs."""
+    """Handles user registration, real email OTP verification, login, RBAC updates, and audit logs."""
 
-    def __init__(self, db: DatabaseManager, settings: Settings) -> None:
+    def __init__(
+        self,
+        db: DatabaseManager,
+        settings: Settings,
+        email_service: EmailService | None = None,
+    ) -> None:
         self.db = db
         self.settings = settings
+        self.email_service = email_service or EmailService(settings=settings)
 
     def register_user(self, payload: RegisterRequest) -> AuthTokenResponse:
+        if not payload.terms_accepted:
+            raise ServiceError(
+                400,
+                "Bạn phải đồng ý Điều khoản sử dụng và Cam kết bản quyền nội dung trước khi đăng ký.",
+            )
+
         username = payload.username.strip().lower()
         email = str(payload.email).strip().lower()
         full_name = payload.full_name.strip()
+
+        if is_disposable_email(email):
+            raise ServiceError(
+                400,
+                "Không chấp nhận email tạm thời/dùng một lần. Vui lòng sử dụng địa chỉ email thật.",
+            )
+
+        if self.settings.email_check_mx:
+            mx_ok, mx_reason = verify_email_domain_mx(email)
+            if not mx_ok:
+                raise ServiceError(400, mx_reason)
+
+        require_verify = bool(self.settings.require_email_verification)
+        otp_code = generate_otp_code() if require_verify else None
 
         with self.db.session_scope() as session:
             if session.scalar(select(UserModel).where(UserModel.username == username)) is not None:
@@ -40,6 +74,7 @@ class AuthService:
 
             raw_default_role = self.settings.default_register_role.strip().lower()
             assigned_role = raw_default_role if raw_default_role in ("viewer", "editor") else "viewer"
+            now = utc_now()
 
             new_user = UserModel(
                 username=username,
@@ -48,7 +83,15 @@ class AuthService:
                 password_hash=hash_password(payload.password),
                 role=assigned_role,
                 is_active=True,
-                last_login_at=utc_now(),
+                email_verified=not require_verify,
+                email_verified_at=None if require_verify else now,
+                verification_code_hash=(
+                    hash_otp_code(otp_code, self.settings.jwt_secret_key) if otp_code else None
+                ),
+                verification_expires_at=(now + timedelta(minutes=15)) if otp_code else None,
+                terms_accepted=True,
+                terms_accepted_at=now,
+                last_login_at=None if require_verify else now,
             )
             session.add(new_user)
             session.flush()
@@ -57,17 +100,101 @@ class AuthService:
                 new_user.id,
                 new_user.username,
                 "auth_register",
-                f"Đăng ký tài khoản mới với vai trò mặc định '{assigned_role}' ({new_user.email}).",
+                f"Đăng ký tài khoản mới ({new_user.email}, email_verified={not require_verify}).",
             )
             user_data = user_to_public_dict(new_user)
-            token, expires_in = create_access_token(new_user, self.settings)
+            if require_verify:
+                token = ""
+                expires_in = 0
+            else:
+                token, expires_in = create_access_token(new_user, self.settings)
+
+        if require_verify and otp_code:
+            try:
+                self.email_service.send_verification_email(
+                    to_email=email, full_name=full_name, otp_code=otp_code
+                )
+            except Exception as exc:
+                raise ServiceError(502, f"Không gửi được email xác thực tới {email}: {exc}") from exc
 
         return AuthTokenResponse(
             access_token=token,
             token_type="bearer",
             expires_in=expires_in,
+            email_verification_required=require_verify,
+            message=(
+                f"Đã gửi mã OTP 6 số tới {email}. Vui lòng kiểm tra hộp thư để kích hoạt."
+                if require_verify
+                else "Đăng ký thành công."
+            ),
             user=UserPublic(**user_data),
         )
+
+    def verify_email(self, email_raw: str, code: str) -> AuthTokenResponse:
+        email = str(email_raw).strip().lower()
+        with self.db.session_scope() as session:
+            user = session.scalar(select(UserModel).where(UserModel.email == email))
+            if user is None:
+                raise ServiceError(404, f"Không tìm thấy tài khoản với email '{email}'.")
+            if user.email_verified:
+                token, expires_in = create_access_token(user, self.settings)
+                return AuthTokenResponse(
+                    access_token=token,
+                    token_type="bearer",
+                    expires_in=expires_in,
+                    email_verification_required=False,
+                    message="Email đã được xác thực trước đó.",
+                    user=UserPublic(**user_to_public_dict(user)),
+                )
+
+            expires_at = ensure_utc(user.verification_expires_at)
+            if expires_at is None or utc_now() > expires_at:
+                raise ServiceError(400, "Mã xác thực OTP đã hết hạn. Vui lòng yêu cầu gửi lại mã mới.")
+            if not verify_otp_code(code, user.verification_code_hash, self.settings.jwt_secret_key):
+                raise ServiceError(400, "Mã xác thực OTP không chính xác.")
+
+            now = utc_now()
+            user.email_verified = True
+            user.email_verified_at = now
+            user.verification_code_hash = None
+            user.verification_expires_at = None
+            user.last_login_at = now
+            self.db.log_activity(
+                session,
+                user.id,
+                user.username,
+                "auth_email_verified",
+                f"Xác thực email thật thành công ({user.email}).",
+            )
+            user_data = user_to_public_dict(user)
+            token, expires_in = create_access_token(user, self.settings)
+
+        return AuthTokenResponse(
+            access_token=token,
+            token_type="bearer",
+            expires_in=expires_in,
+            email_verification_required=False,
+            message="Xác thực email thành công!",
+            user=UserPublic(**user_data),
+        )
+
+    def resend_verification(self, email_raw: str) -> dict[str, Any]:
+        email = str(email_raw).strip().lower()
+        otp_code = generate_otp_code()
+        with self.db.session_scope() as session:
+            user = session.scalar(select(UserModel).where(UserModel.email == email))
+            if user is None:
+                raise ServiceError(404, f"Không tìm thấy tài khoản với email '{email}'.")
+            if user.email_verified:
+                return {"status": "already_verified", "message": "Email này đã được xác thực."}
+            user.verification_code_hash = hash_otp_code(otp_code, self.settings.jwt_secret_key)
+            user.verification_expires_at = utc_now() + timedelta(minutes=15)
+            full_name = user.full_name
+
+        self.email_service.send_verification_email(
+            to_email=email, full_name=full_name, otp_code=otp_code
+        )
+        return {"status": "sent", "message": f"Đã gửi lại mã OTP 6 số tới {email}."}
 
     def login_user(self, payload: LoginRequest) -> AuthTokenResponse:
         ident = payload.identifier.strip().lower()
@@ -82,6 +209,11 @@ class AuthService:
                 raise ServiceError(401, "Tên đăng nhập/email hoặc mật khẩu không chính xác.")
             if not user.is_active:
                 raise ServiceError(403, "Tài khoản đã bị khóa. Vui lòng liên hệ Quản trị viên.")
+            if self.settings.require_email_verification and not user.email_verified and user.role != "admin":
+                raise ServiceError(
+                    403,
+                    "Email chưa được xác thực. Vui lòng nhập mã OTP đã gửi về hộp thư của bạn.",
+                )
 
             user.last_login_at = utc_now()
             self.db.log_activity(

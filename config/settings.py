@@ -19,6 +19,7 @@ class Settings(BaseSettings):
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
@@ -49,8 +50,39 @@ class Settings(BaseSettings):
 
     # Multi-user safety & cloud deployment limits
     max_upload_size_mb: int = Field(default=100, alias="MAX_UPLOAD_SIZE_MB")
+    max_video_duration_sec: int = Field(default=1800, alias="MAX_VIDEO_DURATION_SEC")
     auth_rate_limit_per_minute: int = Field(default=60, alias="AUTH_RATE_LIMIT_PER_MINUTE")
     default_register_role: str = Field(default="viewer", alias="DEFAULT_REGISTER_ROLE")
+
+    # Real Email Verification & Notifications
+    require_email_verification: bool = Field(default=False, alias="REQUIRE_EMAIL_VERIFICATION")
+    email_check_mx: bool = Field(default=False, alias="EMAIL_CHECK_MX")
+    email_provider: str = Field(default="log", alias="EMAIL_PROVIDER")
+    smtp_host: str = Field(default="", alias="SMTP_HOST")
+    smtp_port: int = Field(default=587, alias="SMTP_PORT")
+    smtp_username: str = Field(default="", alias="SMTP_USERNAME")
+    smtp_password: str = Field(default="", alias="SMTP_PASSWORD")
+    smtp_from_email: str = Field(default="no-reply@framemint.app", alias="SMTP_FROM_EMAIL")
+    smtp_use_tls: bool = Field(default=True, alias="SMTP_USE_TLS")
+    resend_api_key: str = Field(default="", alias="RESEND_API_KEY")
+    public_base_url: str = Field(default="http://127.0.0.1:8000", alias="PUBLIC_BASE_URL")
+
+    # Distributed Queue, Object Storage, Quotas & Observability
+    queue_backend: str = Field(default="local", alias="QUEUE_BACKEND")
+    redis_url: str = Field(default="", alias="REDIS_URL")
+    max_concurrent_jobs_per_user: int = Field(default=2, alias="MAX_CONCURRENT_JOBS_PER_USER")
+    storage_backend: str = Field(default="local", alias="STORAGE_BACKEND")
+    s3_endpoint_url: str = Field(default="", alias="S3_ENDPOINT_URL")
+    s3_bucket: str = Field(default="", alias="S3_BUCKET")
+    s3_access_key_id: str = Field(default="", alias="S3_ACCESS_KEY_ID")
+    s3_secret_access_key: str = Field(default="", alias="S3_SECRET_ACCESS_KEY")
+    s3_region: str = Field(default="auto", alias="S3_REGION")
+    media_retention_days: int = Field(default=14, alias="MEDIA_RETENTION_DAYS")
+    quota_daily_jobs: int = Field(default=20, alias="QUOTA_DAILY_JOBS")
+    quota_monthly_minutes: float = Field(default=120.0, alias="QUOTA_MONTHLY_MINUTES")
+    cors_origins: str = Field(default="*", alias="CORS_ORIGINS")
+    log_format: str = Field(default="text", alias="LOG_FORMAT")
+    sentry_dsn: str = Field(default="", alias="SENTRY_DSN")
 
     @property
     def base_dir(self) -> Path:

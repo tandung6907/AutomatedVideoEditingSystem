@@ -1,6 +1,8 @@
 /**
- * VideoAI Studio Frontend Controller (CapCut / Canva Light Minimalist UI).
- * Preserves Register-First Auth, JWT Session, RBAC, and full Days 1-5 AI Video pipeline.
+ * Framemint — AI Video Editing Automation Frontend Controller.
+ * Responsive Desktop / Tablet / Mobile Studio with Real Email OTP Verification,
+ * Terms Modal, Quota & Data Deletion, Pastel Media Library, Live Async Progress,
+ * Per-User Browser Folder Picker, and Full FFmpeg + QC Pipeline.
  */
 
 const STORAGE_API_KEY = "video_ai_editor_api_url";
@@ -31,13 +33,14 @@ let lastEditingPlan = null;
 let selectedSegmentId = null;
 let userLocalDirHandle = null;
 let lastQcReport = null;
+let pendingVerifyEmail = "";
 
 const ALL_PERMISSION_LABELS = {
   "dashboard:view": "Xem Studio & Media",
   "ping:run": "Kiểm tra kết nối",
-  "profile:create": "Tạo & Học Editing Profile",
+  "profile:create": "Tạo & Học mẫu phong cách",
   "export:test": "Phân tích & Dựng Video",
-  "export:config": "Đổi thư mục Auto-Export",
+  "export:config": "Đổi thư mục Auto-Export máy chủ",
   "users:manage": "Quản lý User & Audit Logs",
 };
 
@@ -51,29 +54,54 @@ const els = {
   regEmail: document.getElementById("reg-email"),
   regFullname: document.getElementById("reg-fullname"),
   regPassword: document.getElementById("reg-password"),
+  regTerms: document.getElementById("reg-terms"),
+  btnOpenTerms: document.getElementById("btn-open-terms"),
+  termsModal: document.getElementById("terms-modal"),
+  termsModalBody: document.getElementById("terms-modal-body"),
+  btnCloseTerms: document.getElementById("btn-close-terms"),
+  btnAcceptTermsModal: document.getElementById("btn-accept-terms-modal"),
+  verifyEmailForm: document.getElementById("verify-email-form"),
+  verifyTargetEmail: document.getElementById("verify-target-email"),
+  verifyOtpCode: document.getElementById("verify-otp-code"),
+  btnResendOtp: document.getElementById("btn-resend-otp"),
   loginForm: document.getElementById("login-form"),
   loginIdentifier: document.getElementById("login-identifier"),
   loginPassword: document.getElementById("login-password"),
-  quickDemoBox: document.getElementById("quick-demo-box"),
-  btnFillAdmin: document.getElementById("btn-fill-admin"),
   authFeedback: document.getElementById("auth-feedback"),
+
   userHeaderChip: document.getElementById("user-header-chip"),
   userAvatar: document.getElementById("user-avatar"),
   userDisplayName: document.getElementById("user-display-name"),
   userRoleBadge: document.getElementById("user-role-badge"),
+  accountPopover: document.getElementById("account-popover"),
+  userQuotaSummary: document.getElementById("user-quota-summary"),
+  btnWipeAccountData: document.getElementById("btn-wipe-account-data"),
   btnLogout: document.getElementById("btn-logout"),
+
   activeProjectBadge: document.getElementById("active-project-badge"),
   btnRenderTop: document.getElementById("btn-render-roughcut"),
   btnRenderSide: document.getElementById("btn-render-roughcut-side"),
+  btnQuickPreview: document.getElementById("btn-quick-preview"),
+  btnMobileAiPill: document.getElementById("btn-mobile-ai-pill"),
+  btnMobileDrawer: document.getElementById("btn-mobile-drawer"),
+  btnCloseDrawer: document.getElementById("btn-close-drawer"),
+  drawerBackdrop: document.getElementById("drawer-backdrop"),
+  toolDrawer: document.getElementById("tool-drawer"),
+  studioInspector: document.getElementById("studio-inspector"),
+  railBtnAdmin: document.getElementById("rail-btn-admin"),
+
   studioLockNote: document.getElementById("studio-lock-note"),
+  uploadDropzone: document.getElementById("upload-dropzone"),
   studioUploadInput: document.getElementById("studio-upload-input"),
   btnStudioUpload: document.getElementById("btn-studio-upload"),
   btnScanFiles: document.getElementById("btn-scan-files"),
+  mediaCountBadge: document.getElementById("media-count-badge"),
   mediaInputList: document.getElementById("media-input-list"),
   mediaOutputList: document.getElementById("media-output-list"),
   countDbEditing: document.getElementById("count-db-editing"),
   countDbExported: document.getElementById("count-db-exported"),
   videoHistoryList: document.getElementById("video-history-list"),
+
   btnStudioAnalyze: document.getElementById("btn-studio-analyze"),
   btnStudioAnalyzeQuick: document.getElementById("btn-studio-analyze-quick"),
   chkStudioAsr: document.getElementById("chk-studio-asr"),
@@ -84,6 +112,7 @@ const els = {
   anColorsRow: document.getElementById("an-colors-row"),
   studioAnalyzeStatus: document.getElementById("studio-analyze-status"),
   studioAnalysisOutput: document.getElementById("studio-analysis-output"),
+
   btnReloadProfiles: document.getElementById("btn-reload-profiles"),
   profilesList: document.getElementById("profiles-list"),
   studioLearnForm: document.getElementById("studio-learn-form"),
@@ -108,6 +137,7 @@ const els = {
   btnRunBatch: document.getElementById("btn-run-batch"),
   btnReloadJobs: document.getElementById("btn-reload-jobs"),
   jobsList: document.getElementById("jobs-list"),
+
   btnReloadMemory: document.getElementById("btn-reload-memory"),
   memoryPrefForm: document.getElementById("memory-pref-form"),
   memoryPrefText: document.getElementById("memory-pref-text"),
@@ -115,6 +145,7 @@ const els = {
   btnAddMemoryPref: document.getElementById("btn-add-memory-pref"),
   memoryPrefsList: document.getElementById("memory-prefs-list"),
   memoryAssetsBadges: document.getElementById("memory-assets-badges"),
+
   exportConfigLockNote: document.getElementById("export-config-lock-note"),
   exportDirForm: document.getElementById("export-dir-form"),
   exportDirInput: document.getElementById("export-dir-input"),
@@ -129,6 +160,7 @@ const els = {
   exportWritableBadge: document.getElementById("export-writable-badge"),
   exportSourceBadge: document.getElementById("export-source-badge"),
   exportLog: document.getElementById("export-log"),
+
   adminRestrictedCard: document.getElementById("admin-restricted-card"),
   restrictedRoleName: document.getElementById("restricted-role-name"),
   userPermissionsList: document.getElementById("user-permissions-list"),
@@ -136,17 +168,21 @@ const els = {
   adminLogsCard: document.getElementById("admin-logs-card"),
   btnReloadAdmin: document.getElementById("btn-reload-admin"),
   adminStatsBadges: document.getElementById("admin-stats-badges"),
-  adminActionFeedback: document.getElementById("admin-action-feedback"),
   adminUsersBody: document.getElementById("admin-users-body"),
   adminAuditBody: document.getElementById("admin-audit-body"),
+
   btnViewSource: document.getElementById("btn-view-source"),
   btnViewRendered: document.getElementById("btn-view-rendered"),
   stageActiveStyle: document.getElementById("stage-active-style"),
   previewCanvasFrame: document.getElementById("preview-canvas-frame"),
   studioVideoPlayer: document.getElementById("studio-video-player"),
   stageEmptyState: document.getElementById("stage-empty-state"),
+  stagePreviewCaption: document.getElementById("stage-preview-caption"),
+
   studioPlanProfile: document.getElementById("studio-plan-profile"),
   btnCreatePlan: document.getElementById("btn-create-plan"),
+  btnEstimateCost: document.getElementById("btn-estimate-cost"),
+  costEstimateBadge: document.getElementById("cost-estimate-badge"),
   chkRoughcutPreview: document.getElementById("chk-roughcut-preview"),
   chkRoughcutExport: document.getElementById("chk-roughcut-export"),
   chkFullSubtitles: document.getElementById("chk-full-subtitles"),
@@ -163,7 +199,10 @@ const els = {
   btnRunQc: document.getElementById("btn-run-qc"),
   segmentInspector: document.getElementById("segment-inspector"),
   profileRulesGlance: document.getElementById("profile-rules-glance"),
+
   btnTimelinePlay: document.getElementById("btn-timeline-play"),
+  btnTimelineCut: document.getElementById("btn-timeline-cut"),
+  timelinePlayhead: document.getElementById("timeline-playhead"),
   timelineTimecode: document.getElementById("timeline-timecode"),
   studioPlanSummary: document.getElementById("studio-plan-summary"),
   timelineTrackSegments: document.getElementById("timeline-track-segments"),
@@ -185,7 +224,7 @@ function formatBytes(bytes) {
   const num = Number(bytes || 0);
   if (num < 1024) return `${num} B`;
   if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
-  return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(num / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function formatTime(sec) {
@@ -193,6 +232,13 @@ function formatTime(sec) {
   const mins = Math.floor(s / 60);
   const rem = (s % 60).toFixed(1).padStart(4, "0");
   return `${String(mins).padStart(2, "0")}:${rem}`;
+}
+
+function formatClockShort(sec) {
+  const s = Math.max(0, Math.floor(Number(sec || 0)));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
 }
 
 function buildUrl(path) {
@@ -205,9 +251,7 @@ function showToast(message, type = "info") {
   el.className = `toast ${type}`;
   el.textContent = message;
   els.toastContainer.appendChild(el);
-  setTimeout(() => {
-    el.remove();
-  }, 4200);
+  setTimeout(() => el.remove(), 4200);
 }
 
 function hasPerm(perm) {
@@ -224,22 +268,45 @@ function setAuthToken(token) {
 }
 
 function showAuthFeedback(message, isError = true) {
+  if (!els.authFeedback) return;
   els.authFeedback.textContent = message;
   els.authFeedback.className = `feedback-box ${isError ? "err" : "ok"}`;
 }
 
 function clearAuthFeedback() {
+  if (!els.authFeedback) return;
   els.authFeedback.textContent = "";
   els.authFeedback.className = "feedback-box hidden";
 }
 
 function switchAuthTab(tabName) {
   const isRegister = tabName === "register";
-  els.tabBtnRegister.classList.toggle("active", isRegister);
-  els.tabBtnLogin.classList.toggle("active", !isRegister);
-  els.registerForm.classList.toggle("hidden", !isRegister);
-  els.loginForm.classList.toggle("hidden", isRegister);
+  const isVerify = tabName === "verify";
+  els.tabBtnRegister?.classList.toggle("active", isRegister);
+  els.tabBtnLogin?.classList.toggle("active", !isRegister && !isVerify);
+  els.registerForm?.classList.toggle("hidden", !isRegister);
+  els.loginForm?.classList.toggle("hidden", isRegister || isVerify);
+  els.verifyEmailForm?.classList.toggle("hidden", !isVerify);
   clearAuthFeedback();
+}
+
+function closeMobileSheets() {
+  els.toolDrawer?.classList.remove("open");
+  els.studioInspector?.classList.remove("open");
+  els.drawerBackdrop?.classList.remove("open");
+}
+
+function openDrawerSheet(tabName) {
+  switchRailTab(tabName);
+  els.studioInspector?.classList.remove("open");
+  els.toolDrawer?.classList.add("open");
+  els.drawerBackdrop?.classList.add("open");
+}
+
+function openInspectorSheet() {
+  els.toolDrawer?.classList.remove("open");
+  els.studioInspector?.classList.add("open");
+  els.drawerBackdrop?.classList.add("open");
 }
 
 function switchRailTab(tabName) {
@@ -264,9 +331,18 @@ function setTargetAspectRatio(ratio) {
   if (els.previewCanvasFrame) {
     els.previewCanvasFrame.dataset.ratio = ratio;
   }
+  updateStageCaption();
 }
 
-async function apiFetch(path, options = {}, { timeoutMs = 8000, allowAuthRedirect = true } = {}) {
+function updateStageCaption() {
+  if (!els.stagePreviewCaption) return;
+  const t = els.studioVideoPlayer && !els.studioVideoPlayer.classList.contains("hidden")
+    ? els.studioVideoPlayer.currentTime
+    : 0;
+  els.stagePreviewCaption.textContent = `Xem trước · ${targetAspectRatio} · ${formatClockShort(t)}`;
+}
+
+async function apiFetch(path, options = {}, { timeoutMs = 10000, allowAuthRedirect = true } = {}) {
   const controller = new AbortController();
   const timerId = setTimeout(() => controller.abort(), timeoutMs);
   const headers = {
@@ -297,78 +373,82 @@ async function apiFetch(path, options = {}, { timeoutMs = 8000, allowAuthRedirec
 function loadVideoIntoPlayer(videoPath, mode = "source") {
   if (!videoPath || !els.studioVideoPlayer) return;
   activeViewMode = mode;
-  els.btnViewSource.classList.toggle("active", mode === "source");
-  els.btnViewRendered.classList.toggle("active", mode === "rendered");
+  els.btnViewSource?.classList.toggle("active", mode === "source");
+  els.btnViewRendered?.classList.toggle("active", mode === "rendered");
 
   const streamUrl = buildUrl(
     `/api/media/stream?path=${encodeURIComponent(videoPath)}&token=${encodeURIComponent(authToken)}`
   );
   els.studioVideoPlayer.src = streamUrl;
   els.studioVideoPlayer.classList.remove("hidden");
-  els.stageEmptyState.classList.add("hidden");
+  els.stageEmptyState?.classList.add("hidden");
   els.studioVideoPlayer.load();
+  updateStageCaption();
 }
 
 function selectSourceVideo(pathStr, labelName) {
   activeVideoPath = pathStr;
-  els.activeProjectBadge.textContent = labelName || pathStr;
+  if (els.activeProjectBadge) els.activeProjectBadge.textContent = labelName || pathStr;
   loadVideoIntoPlayer(pathStr, "source");
   renderMediaLists();
 }
 
 function applyRbacUi() {
   if (!currentUser) return;
-  els.userHeaderChip.classList.remove("hidden");
+  els.userHeaderChip?.classList.remove("hidden");
   const initial = (currentUser.full_name || currentUser.username || "U").trim().charAt(0).toUpperCase();
-  els.userAvatar.textContent = initial;
-  els.userDisplayName.textContent = currentUser.full_name || currentUser.username;
-  els.userRoleBadge.textContent = currentUser.role;
-  els.userRoleBadge.className = `role-badge ${currentUser.role}`;
+  if (els.userAvatar) els.userAvatar.textContent = initial;
+  if (els.userDisplayName) els.userDisplayName.textContent = currentUser.full_name || currentUser.username;
+  if (els.userRoleBadge) els.userRoleBadge.textContent = currentUser.role;
 
   const canOperate = hasPerm("export:test");
   const canCreateProfile = hasPerm("profile:create");
   const canConfigExport = hasPerm("export:config");
   const isAdmin = hasPerm("users:manage");
 
-  els.studioLockNote.classList.toggle("hidden", canOperate);
-  els.btnStudioUpload.disabled = !canOperate;
-  els.btnStudioAnalyze.disabled = !canOperate;
-  els.btnStudioAnalyzeQuick.disabled = !canOperate;
-  els.btnCreatePlan.disabled = !canOperate;
-  els.btnRenderTop.disabled = !canOperate || !lastEditingPlan;
-  els.btnRenderSide.disabled = !canOperate || !lastEditingPlan;
+  els.railBtnAdmin?.classList.toggle("hidden", !isAdmin);
+  els.studioLockNote?.classList.toggle("hidden", canOperate);
+  if (els.btnStudioUpload) els.btnStudioUpload.disabled = !canOperate;
+  if (els.btnStudioAnalyze) els.btnStudioAnalyze.disabled = !canOperate;
+  if (els.btnStudioAnalyzeQuick) els.btnStudioAnalyzeQuick.disabled = !canOperate;
+  if (els.btnCreatePlan) els.btnCreatePlan.disabled = !canOperate;
+  if (els.btnRenderTop) els.btnRenderTop.disabled = !canOperate || (!lastEditingPlan && !activeVideoPath);
+  if (els.btnRenderSide) els.btnRenderSide.disabled = !canOperate || !lastEditingPlan;
   if (els.btnOneClickEdit) els.btnOneClickEdit.disabled = !canOperate;
+  if (els.btnQuickPreview) els.btnQuickPreview.disabled = !canOperate;
+  if (els.btnMobileAiPill) els.btnMobileAiPill.disabled = !canOperate;
   if (els.btnRunBatch) els.btnRunBatch.disabled = !canOperate;
+  if (els.btnLearnStyle) els.btnLearnStyle.disabled = !canCreateProfile;
+  if (els.btnCreateProfile) els.btnCreateProfile.disabled = !canCreateProfile;
   if (els.btnRollbackProfile) els.btnRollbackProfile.disabled = !canCreateProfile;
+  if (els.btnAddMemoryPref) els.btnAddMemoryPref.disabled = !canCreateProfile;
 
-  els.btnLearnStyle.disabled = !canCreateProfile;
-  els.btnCreateProfile.disabled = !canCreateProfile;
-  els.btnAddMemoryPref.disabled = !canCreateProfile;
-
-  els.exportConfigLockNote.classList.toggle("hidden", canConfigExport);
-  els.exportDirInput.disabled = !canConfigExport;
+  els.exportConfigLockNote?.classList.toggle("hidden", canConfigExport);
+  if (els.exportDirInput) els.exportDirInput.disabled = !canConfigExport;
   if (els.btnBrowseServerExportDir) els.btnBrowseServerExportDir.disabled = !canConfigExport;
-  els.btnSaveExportDir.disabled = !canConfigExport;
-  els.btnTestExport.disabled = !canOperate;
+  if (els.btnSaveExportDir) els.btnSaveExportDir.disabled = !canConfigExport;
+  if (els.btnTestExport) els.btnTestExport.disabled = !canOperate;
 
-  els.adminRestrictedCard.classList.toggle("hidden", isAdmin);
-  els.adminUsersCard.classList.toggle("hidden", !isAdmin);
-  els.adminLogsCard.classList.toggle("hidden", !isAdmin);
-  els.restrictedRoleName.textContent = currentUser.role;
+  els.adminRestrictedCard?.classList.toggle("hidden", isAdmin);
+  els.adminUsersCard?.classList.toggle("hidden", !isAdmin);
+  els.adminLogsCard?.classList.toggle("hidden", !isAdmin);
+  if (els.restrictedRoleName) els.restrictedRoleName.textContent = currentUser.role;
 
   const permLabels = bootstrapData?.roles_meta?.permissions || ALL_PERMISSION_LABELS;
-  els.userPermissionsList.innerHTML = Object.entries(permLabels)
-    .map(([key, label]) => {
-      const ok = hasPerm(key);
-      return `<span class="chip ${ok ? "ok" : ""}">${ok ? "✓" : "🔒"} ${escapeHtml(label)}</span>`;
-    })
-    .join("");
+  if (els.userPermissionsList) {
+    els.userPermissionsList.innerHTML = Object.entries(permLabels)
+      .map(([key, label]) => {
+        const ok = hasPerm(key);
+        return `<span class="chip ${ok ? "ok" : ""}">${ok ? "✓" : "🔒"} ${escapeHtml(label)}</span>`;
+      })
+      .join("");
+  }
 }
 
 function enterDashboard(user) {
   currentUser = user;
-  els.authView.classList.add("hidden");
-  els.dashboardView.classList.remove("hidden");
+  els.authView?.classList.add("hidden");
+  els.dashboardView?.classList.remove("hidden");
   applyRbacUi();
   switchRailTab(activeRailTab);
   refreshStudioData();
@@ -377,16 +457,35 @@ function enterDashboard(user) {
 function logoutToAuth(reason = "") {
   currentUser = null;
   setAuthToken("");
-  els.userHeaderChip.classList.add("hidden");
-  els.dashboardView.classList.add("hidden");
-  els.authView.classList.remove("hidden");
+  els.accountPopover?.classList.add("hidden");
+  els.userHeaderChip?.classList.add("hidden");
+  els.dashboardView?.classList.add("hidden");
+  els.authView?.classList.remove("hidden");
   switchAuthTab(reason ? "login" : (bootstrapData?.default_view === "login" ? "login" : "register"));
   if (reason) showAuthFeedback(reason, true);
+}
+
+async function openTermsModal() {
+  els.termsModal?.classList.remove("hidden");
+  try {
+    const { data } = await apiFetch("/api/legal/terms", {}, { allowAuthRedirect: false });
+    if (els.termsModalBody) {
+      els.termsModalBody.innerHTML = (data.sections || [])
+        .map((s) => `<h3>${escapeHtml(s.title)}</h3><p>${escapeHtml(s.content)}</p>`)
+        .join("");
+    }
+  } catch (err) {
+    if (els.termsModalBody) els.termsModalBody.textContent = `Không tải được điều khoản: ${err.message}`;
+  }
 }
 
 async function handleRegister(event) {
   event.preventDefault();
   clearAuthFeedback();
+  if (!els.regTerms?.checked) {
+    showAuthFeedback("Vui lòng đồng ý Điều khoản sử dụng & Cam kết bản quyền.", true);
+    return;
+  }
   try {
     const { data } = await apiFetch(
       "/api/auth/register",
@@ -397,10 +496,18 @@ async function handleRegister(event) {
           email: els.regEmail.value.trim(),
           full_name: els.regFullname.value.trim(),
           password: els.regPassword.value,
+          terms_accepted: Boolean(els.regTerms.checked),
         }),
       },
       { allowAuthRedirect: false }
     );
+    if (data.email_verification_required) {
+      pendingVerifyEmail = data.user.email;
+      if (els.verifyTargetEmail) els.verifyTargetEmail.textContent = pendingVerifyEmail;
+      switchAuthTab("verify");
+      showAuthFeedback(data.message || "Đã gửi mã OTP tới email của bạn.", false);
+      return;
+    }
     setAuthToken(data.access_token);
     els.registerForm.reset();
     enterDashboard(data.user);
@@ -409,16 +516,54 @@ async function handleRegister(event) {
   }
 }
 
+async function handleVerifyEmail(event) {
+  event.preventDefault();
+  clearAuthFeedback();
+  try {
+    const { data } = await apiFetch(
+      "/api/auth/verify-email",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          email: pendingVerifyEmail,
+          code: els.verifyOtpCode.value.trim(),
+        }),
+      },
+      { allowAuthRedirect: false }
+    );
+    setAuthToken(data.access_token);
+    els.verifyEmailForm?.reset();
+    enterDashboard(data.user);
+  } catch (err) {
+    showAuthFeedback(`Xác thực thất bại: ${err.message}`, true);
+  }
+}
+
+async function handleResendOtp() {
+  if (!pendingVerifyEmail) return;
+  try {
+    const { data } = await apiFetch(
+      "/api/auth/resend-verification",
+      { method: "POST", body: JSON.stringify({ email: pendingVerifyEmail }) },
+      { allowAuthRedirect: false }
+    );
+    showAuthFeedback(data.message || "Đã gửi lại mã OTP.", false);
+  } catch (err) {
+    showAuthFeedback(err.message, true);
+  }
+}
+
 async function handleLogin(event) {
   event.preventDefault();
   clearAuthFeedback();
   try {
+    const identifier = els.loginIdentifier.value.trim();
     const { data } = await apiFetch(
       "/api/auth/login",
       {
         method: "POST",
         body: JSON.stringify({
-          identifier: els.loginIdentifier.value.trim(),
+          identifier,
           password: els.loginPassword.value,
         }),
       },
@@ -428,6 +573,11 @@ async function handleLogin(event) {
     els.loginPassword.value = "";
     enterDashboard(data.user);
   } catch (err) {
+    if (err.message.includes("Email chưa được xác thực") && els.loginIdentifier.value.includes("@")) {
+      pendingVerifyEmail = els.loginIdentifier.value.trim().toLowerCase();
+      if (els.verifyTargetEmail) els.verifyTargetEmail.textContent = pendingVerifyEmail;
+      switchAuthTab("verify");
+    }
     showAuthFeedback(`Đăng nhập thất bại: ${err.message}`, true);
   }
 }
@@ -437,31 +587,47 @@ function renderMediaLists() {
   const videoRegex = /\.(mp4|mov|mkv|webm|avi)$/i;
   const inputVideos = (workspaceCache.input_files || []).filter((f) => videoRegex.test(f.name));
 
+  if (els.mediaCountBadge) {
+    els.mediaCountBadge.textContent = `${inputVideos.length} video`;
+  }
+
   if (!inputVideos.length) {
-    els.mediaInputList.innerHTML = '<p class="muted-sm">Chưa có video nào trong kho cá nhân. Hãy tải video lên ở trên.</p>';
+    els.mediaInputList.innerHTML = '<p class="muted-sm" style="grid-column:1/-1;">Chưa có video nào. Hãy tải video từ máy tính.</p>';
   } else {
     els.mediaInputList.innerHTML = inputVideos
-      .map((f) => {
+      .map((f, idx) => {
         const uidPrefix = currentUser ? `input/user_${currentUser.id}/${f.name}` : `input/${f.name}`;
         const active = activeVideoPath === uidPrefix || activeVideoPath === f.path;
         return `
-        <button type="button" class="media-card ${active ? "active" : ""}" data-src-path="${escapeHtml(uidPrefix)}" data-src-name="${escapeHtml(f.name)}">
-          <div class="card-main">
-            <div class="card-title">${escapeHtml(f.name)}</div>
-            <div class="card-sub">${escapeHtml(formatBytes(f.size_bytes))}</div>
+        <div class="thumb-tile ${active ? "active" : ""}" data-src-path="${escapeHtml(uidPrefix)}" data-src-name="${escapeHtml(f.name)}">
+          <div class="thumb-art tone-${idx % 4}">
+            <button type="button" class="thumb-del-btn" data-del-path="${escapeHtml(uidPrefix)}" title="Xóa video">✕</button>
+            <span class="thumb-badge">${escapeHtml(formatBytes(f.size_bytes))}</span>
           </div>
-          <span class="chip">Phát</span>
-        </button>`;
+          <div class="thumb-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
+        </div>`;
       })
       .join("");
 
-    els.mediaInputList.querySelectorAll(".media-card").forEach((btn) => {
-      btn.addEventListener("click", () => selectSourceVideo(btn.dataset.srcPath, btn.dataset.srcName));
+    els.mediaInputList.querySelectorAll(".thumb-tile").forEach((tile) => {
+      tile.addEventListener("click", (e) => {
+        if (e.target.closest(".thumb-del-btn")) return;
+        selectSourceVideo(tile.dataset.srcPath, tile.dataset.srcName);
+        applyRbacUi();
+      });
+    });
+
+    els.mediaInputList.querySelectorAll(".thumb-del-btn").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await deleteUserMediaFile(btn.dataset.delPath);
+      });
     });
 
     if (!activeVideoPath && inputVideos[0]) {
       const uidPrefix = currentUser ? `input/user_${currentUser.id}/${inputVideos[0].name}` : `input/${inputVideos[0].name}`;
       selectSourceVideo(uidPrefix, inputVideos[0].name);
+      applyRbacUi();
     }
   }
 
@@ -486,7 +652,7 @@ function renderMediaLists() {
           </div>
           <div class="btn-row">
             <button type="button" class="btn btn-ghost btn-xs btn-play-out" data-out-path="${escapeHtml(f.path)}">Xem</button>
-            <button type="button" class="btn btn-soft btn-xs btn-save-out" data-out-path="${escapeHtml(f.path)}" data-out-name="${escapeHtml(f.name)}">Lưu máy</button>
+            <button type="button" class="btn btn-outline btn-xs btn-save-out" data-out-path="${escapeHtml(f.path)}" data-out-name="${escapeHtml(f.name)}">Lưu máy</button>
           </div>
         </div>`
         )
@@ -496,7 +662,7 @@ function renderMediaLists() {
   els.mediaOutputList.querySelectorAll(".btn-play-out").forEach((btn) => {
     btn.addEventListener("click", () => {
       renderedVideoPath = btn.dataset.outPath;
-      els.btnViewRendered.disabled = false;
+      if (els.btnViewRendered) els.btnViewRendered.disabled = false;
       if (els.btnRunQc) els.btnRunQc.disabled = false;
       if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
       loadVideoIntoPlayer(renderedVideoPath, "rendered");
@@ -510,6 +676,21 @@ function renderMediaLists() {
   });
 }
 
+async function deleteUserMediaFile(pathStr) {
+  if (!pathStr || !confirm("Bạn chắc chắn muốn xóa file video này?")) return;
+  try {
+    await apiFetch(`/api/videos/file?path=${encodeURIComponent(pathStr)}`, { method: "DELETE" });
+    if (activeVideoPath === pathStr) {
+      activeVideoPath = "";
+      if (els.activeProjectBadge) els.activeProjectBadge.textContent = "Video chưa đặt tên";
+    }
+    await loadWorkspaceFiles();
+    showToast("Đã xóa video khỏi thư viện cá nhân.", "ok");
+  } catch (err) {
+    showToast(`Không xóa được video: ${err.message}`, "err");
+  }
+}
+
 async function loadWorkspaceFiles() {
   try {
     const { data } = await apiFetch("/api/workspace/files");
@@ -517,15 +698,48 @@ async function loadWorkspaceFiles() {
     updateDiagnosticsBanner(data);
     if (data.capabilities && data.capabilities.video_processing_ready === false && els.studioAnalyzeStatus) {
       els.studioAnalyzeStatus.textContent =
-        "Đang chạy trên Cloud Web nhẹ (Render Free) — hỗ trợ quản lý media, profiles & phát video; xử lý FFmpeg/OpenCV chạy tại máy local.";
+        "Đang chạy trên Cloud Web nhẹ — hỗ trợ quản lý media, mẫu & phát video; xử lý FFmpeg chạy trên Worker/Local.";
     }
     renderMediaLists();
   } catch (err) {
-    els.mediaInputList.innerHTML = `<p class="muted-sm">Không tải được danh sách file: ${escapeHtml(err.message)}</p>`;
+    if (els.mediaInputList) {
+      els.mediaInputList.innerHTML = `<p class="muted-sm">Không tải được danh sách file: ${escapeHtml(err.message)}</p>`;
+    }
+  }
+}
+
+async function loadUserQuota() {
+  if (!els.userQuotaSummary) return;
+  try {
+    const { data } = await apiFetch("/api/account/quota");
+    if (data.unlimited) {
+      els.userQuotaSummary.textContent = `Hôm nay: ${data.daily_jobs_used ?? 0} lượt • Không giới hạn (Admin)`;
+    } else {
+      els.userQuotaSummary.textContent =
+        `Hôm nay: ${data.daily_jobs_used}/${data.daily_jobs_limit} lượt • Tháng: ${data.monthly_minutes_used}/${data.monthly_minutes_limit} phút`;
+    }
+  } catch (_) {
+    // Ignore
+  }
+}
+
+async function wipeAccountData() {
+  if (!confirm("Thao tác này sẽ xóa toàn bộ video tải lên, bản dựng và lịch sử của bạn. Tiếp tục?")) return;
+  try {
+    await apiFetch("/api/account/data", { method: "DELETE" });
+    activeVideoPath = "";
+    renderedVideoPath = "";
+    lastEditingPlan = null;
+    if (els.activeProjectBadge) els.activeProjectBadge.textContent = "Video chưa đặt tên";
+    await Promise.all([loadWorkspaceFiles(), loadVideoHistory(), loadUserQuota()]);
+    showToast("Đã xóa toàn bộ dữ liệu cá nhân của bạn.", "ok");
+  } catch (err) {
+    showToast(`Lỗi xóa dữ liệu: ${err.message}`, "err");
   }
 }
 
 function renderVideoHistoryList() {
+  if (!els.videoHistoryList) return;
   const items = videoHistoryCache[activeVideoTab] || [];
   els.videoHistoryList.innerHTML = items.length
     ? items
@@ -548,22 +762,19 @@ async function loadVideoHistory() {
     const [ed, ex] = await Promise.all([apiFetch("/api/videos/editing"), apiFetch("/api/videos/exported")]);
     videoHistoryCache.editing = ed.data.videos || [];
     videoHistoryCache.exported = ex.data.videos || [];
-    els.countDbEditing.textContent = String(videoHistoryCache.editing.length);
-    els.countDbExported.textContent = String(videoHistoryCache.exported.length);
+    if (els.countDbEditing) els.countDbEditing.textContent = String(videoHistoryCache.editing.length);
+    if (els.countDbExported) els.countDbExported.textContent = String(videoHistoryCache.exported.length);
     renderVideoHistoryList();
   } catch (_) {
     // Silent fallback
   }
 }
 
-async function uploadStudioVideo() {
-  const file = els.studioUploadInput?.files?.[0];
-  if (!file) {
-    showToast("Vui lòng chọn một file video trước khi tải lên.", "err");
-    return;
-  }
+async function uploadStudioVideoFile(file) {
+  if (!file) return;
   const formData = new FormData();
   formData.append("file", file);
+  showToast(`Đang tải lên '${file.name}'...`, "info");
   try {
     const res = await fetch(buildUrl("/api/videos/upload"), {
       method: "POST",
@@ -575,6 +786,7 @@ async function uploadStudioVideo() {
     showToast(`Đã tải lên '${data.filename}'`, "ok");
     await loadWorkspaceFiles();
     selectSourceVideo(data.relative_path, data.filename);
+    applyRbacUi();
   } catch (err) {
     showToast(`Lỗi tải lên: ${err.message}`, "err");
   }
@@ -584,12 +796,11 @@ function renderTimeline() {
   const analysis = lastAnalysisData;
   const plan = lastEditingPlan;
 
-  // Audio & Silences track
   const totalDur = Number(
     analysis?.metadata?.duration_sec || plan?.structure_summary?.source_duration_sec || 0
   );
   const silences = analysis?.audio?.silence_intervals || [];
-  if (totalDur > 0 && silences.length) {
+  if (totalDur > 0 && silences.length && els.timelineTrackAudio) {
     els.timelineTrackAudio.innerHTML = silences
       .map((s) => {
         const leftPct = Math.min(100, (s.start_sec / totalDur) * 100);
@@ -597,29 +808,19 @@ function renderTimeline() {
         return `<div class="tl-silence-gap" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;" title="Khoảng lặng ${s.start_sec.toFixed(2)}s - ${s.end_sec.toFixed(2)}s"></div>`;
       })
       .join("");
-  } else {
-    els.timelineTrackAudio.innerHTML = '<span class="track-placeholder">Không phát hiện khoảng lặng dài</span>';
   }
 
-  // Scene cuts track
   const scenes = analysis?.editing?.scenes || [];
-  if (totalDur > 0 && scenes.length) {
+  if (totalDur > 0 && scenes.length && els.timelineTrackScenes) {
     els.timelineTrackScenes.innerHTML = scenes
       .map((sc) => {
         const pct = Math.max(4, (sc.duration_sec / totalDur) * 100);
-        return `<div class="tl-scene-block" style="width:${pct.toFixed(2)}%;" title="Cảnh #${sc.index}: ${sc.start_sec}s → ${sc.end_sec}s">#${sc.index}</div>`;
+        return `<div class="tl-scene-block" style="width:${pct.toFixed(2)}%;" title="Cảnh #${sc.index}: ${sc.start_sec}s → ${sc.end_sec}s">Cảnh #${sc.index}</div>`;
       })
       .join("");
-  } else {
-    els.timelineTrackScenes.innerHTML = '<span class="track-placeholder">Chưa có dữ liệu mốc cắt cảnh</span>';
   }
 
-  // Video AI Segments track (Hook -> Main -> Ending)
-  if (!plan || !plan.segments?.length) {
-    els.timelineTrackSegments.innerHTML =
-      '<span class="track-placeholder">Phân đoạn Hook → Main → Ending sẽ hiển thị tại đây</span>';
-    return;
-  }
+  if (!plan || !plan.segments?.length || !els.timelineTrackSegments) return;
 
   const keptTotal = Math.max(0.1, Number(plan.estimated_output_duration_sec || 1));
   els.timelineTrackSegments.innerHTML = plan.segments
@@ -627,9 +828,10 @@ function renderTimeline() {
       const dur = Math.max(0.2, seg.end_sec - seg.start_sec);
       const pct = Math.max(8, (dur / keptTotal) * 100);
       const selectedCls = selectedSegmentId === seg.segment_id ? "selected" : "";
+      const roleLabel = seg.role === "main" ? "Main · Nội dung chính" : seg.role.charAt(0).toUpperCase() + seg.role.slice(1);
       return `
       <button type="button" class="tl-block ${escapeHtml(seg.role)} ${selectedCls}" style="flex:${pct.toFixed(2)} 1 auto;" data-seg-id="${seg.segment_id}">
-        <span>${escapeHtml(seg.role.toUpperCase())} #${seg.segment_id}</span>
+        <span>${escapeHtml(roleLabel)}</span>
         <span>${dur.toFixed(1)}s</span>
       </button>`;
     })
@@ -667,10 +869,10 @@ function inspectSegment(seg) {
 
 async function runStudioAnalysis() {
   if (!activeVideoPath) {
-    showToast("Hãy chọn hoặc tải lên một video từ Kho Media trước.", "err");
+    showToast("Hãy chọn hoặc tải lên một video từ Thư viện trước.", "err");
     return;
   }
-  els.studioAnalyzeStatus.textContent = "Đang phân tích hình ảnh, âm thanh & phụ đề...";
+  if (els.studioAnalyzeStatus) els.studioAnalyzeStatus.textContent = "Đang phân tích hình ảnh, âm thanh & phụ đề...";
   try {
     const { data } = await apiFetch(
       "/api/analyze",
@@ -690,22 +892,24 @@ async function runStudioAnalysis() {
     const ed = data.editing || {};
     const aud = data.audio || {};
 
-    els.anResFps.textContent = `${meta.width || 0}×${meta.height || 0} • ${meta.fps || 0}fps`;
-    els.anScenes.textContent = `${ed.total_scenes || 0} cảnh (${ed.cuts_per_minute || 0} c/m)`;
-    els.anAudio.textContent = aud.has_audio ? `${aud.loudness_lufs} LUFS / ${aud.estimated_bpm} BPM` : "Không có";
-    els.anSilence.textContent = `${(aud.silence_intervals || []).length} đoạn (${Math.round((aud.speech_ratio || 0) * 100)}% thoại)`;
+    if (els.anResFps) els.anResFps.textContent = `${meta.width || 0}×${meta.height || 0} • ${meta.fps || 0}fps`;
+    if (els.anScenes) els.anScenes.textContent = `${ed.total_scenes || 0} cảnh (${ed.cuts_per_minute || 0} c/m)`;
+    if (els.anAudio) els.anAudio.textContent = aud.has_audio ? `${aud.loudness_lufs} LUFS / ${aud.estimated_bpm} BPM` : "Không có";
+    if (els.anSilence) els.anSilence.textContent = `${(aud.silence_intervals || []).length} đoạn (${Math.round((aud.speech_ratio || 0) * 100)}% thoại)`;
 
     const swatches = (vis.dominant_colors || [])
       .map((hex) => `<span class="chip"><span class="color-dot" style="background:${escapeHtml(hex)}"></span>${escapeHtml(hex)}</span>`)
       .join("");
-    els.anColorsRow.innerHTML = `${swatches}<span class="chip">Tone: ${escapeHtml(vis.color_tone_label || "neutral")}</span><span class="chip">Camera: ${escapeHtml(vis.camera_motion_level || "static")}</span>`;
+    if (els.anColorsRow) {
+      els.anColorsRow.innerHTML = `${swatches}<span class="chip">Tone: ${escapeHtml(vis.color_tone_label || "neutral")}</span><span class="chip">Camera: ${escapeHtml(vis.camera_motion_level || "static")}</span>`;
+    }
 
-    els.studioAnalysisOutput.textContent = JSON.stringify(data, null, 2);
-    els.studioAnalyzeStatus.textContent = `Hoàn tất trong ${data.analysis_duration_sec}s (${aud.asr_backend}).`;
+    if (els.studioAnalysisOutput) els.studioAnalysisOutput.textContent = JSON.stringify(data, null, 2);
+    if (els.studioAnalyzeStatus) els.studioAnalyzeStatus.textContent = `Hoàn tất trong ${data.analysis_duration_sec}s (${aud.asr_backend}).`;
     renderTimeline();
     showToast("Phân tích video hoàn tất!", "ok");
   } catch (err) {
-    els.studioAnalyzeStatus.textContent = `Lỗi: ${err.message}`;
+    if (els.studioAnalyzeStatus) els.studioAnalyzeStatus.textContent = `Lỗi: ${err.message}`;
     showToast(`Lỗi phân tích: ${err.message}`, "err");
   }
 }
@@ -713,7 +917,7 @@ async function runStudioAnalysis() {
 async function selectProfile(profileName) {
   selectedProfileName = profileName;
   if (els.studioPlanProfile) els.studioPlanProfile.value = profileName;
-  if (els.stageActiveStyle) els.stageActiveStyle.textContent = `Style: ${profileName}`;
+  if (els.stageActiveStyle) els.stageActiveStyle.textContent = `Phong cách: ${profileName}`;
 
   document.querySelectorAll(".profile-card").forEach((el) => {
     el.classList.toggle("active", el.dataset.profileName === profileName);
@@ -721,15 +925,17 @@ async function selectProfile(profileName) {
 
   try {
     const { data } = await apiFetch(`/api/profiles/${encodeURIComponent(profileName)}`);
-    els.profileDetailOutput.textContent = JSON.stringify(data, null, 2);
+    if (els.profileDetailOutput) els.profileDetailOutput.textContent = JSON.stringify(data, null, 2);
     const pacing = data.pacing || {};
     const sub = data.subtitle_rules || {};
     const aud = data.audio_rules || {};
-    els.profileRulesGlance.innerHTML = `
-      <div class="glance-row"><span>Nhịp cắt mục tiêu</span><strong>${pacing.cuts_per_minute_target || 24} cuts/phút</strong></div>
-      <div class="glance-row"><span>Phụ đề</span><strong>${escapeHtml(sub.font_family || "Montserrat")} (${escapeHtml(sub.highlight_color || "#FFD400")})</strong></div>
-      <div class="glance-row"><span>Audio Ducking</span><strong>${aud.ducking?.enabled ? "Bật" : "Tắt"} (${aud.target_voice_lufs || -14} LUFS)</strong></div>
-    `;
+    if (els.profileRulesGlance) {
+      els.profileRulesGlance.innerHTML = `
+        <div class="glance-row"><span>Nhịp cắt mục tiêu</span><strong>${pacing.cuts_per_minute_target || 24} cuts/phút</strong></div>
+        <div class="glance-row"><span>Phụ đề</span><strong>${escapeHtml(sub.font_family || "Montserrat")} (${escapeHtml(sub.highlight_color || "#FFD400")})</strong></div>
+        <div class="glance-row"><span>Audio Ducking</span><strong>${aud.ducking?.enabled ? "Bật" : "Tắt"} (${aud.target_voice_lufs || -14} LUFS)</strong></div>
+      `;
+    }
   } catch (_) {
     // Keep existing detail
   }
@@ -741,11 +947,11 @@ async function loadProfiles() {
     profilesCache = data.profiles || [];
     if (els.studioPlanProfile) {
       els.studioPlanProfile.innerHTML = profilesCache
-        .map((p) => `<option value="${escapeHtml(p.profile_name)}">${escapeHtml(p.display_name)} (${escapeHtml(p.default_aspect_ratio)})</option>`)
+        .map((p) => `<option value="${escapeHtml(p.profile_name)}">${escapeHtml(p.display_name)}</option>`)
         .join("");
     }
     if (!profilesCache.length) {
-      els.profilesList.innerHTML = '<p class="muted-sm">Chưa có profile nào.</p>';
+      els.profilesList.innerHTML = '<p class="muted-sm">Chưa có mẫu phong cách nào.</p>';
       return;
     }
     els.profilesList.innerHTML = profilesCache
@@ -769,14 +975,16 @@ async function loadProfiles() {
       : profilesCache[0].profile_name;
     await selectProfile(initial);
   } catch (err) {
-    els.profilesList.innerHTML = `<p class="muted-sm">Lỗi tải profiles: ${escapeHtml(err.message)}</p>`;
+    if (els.profilesList) {
+      els.profilesList.innerHTML = `<p class="muted-sm">Lỗi tải mẫu: ${escapeHtml(err.message)}</p>`;
+    }
   }
 }
 
 async function handleLearnStyle(event) {
   event.preventDefault();
   if (!activeVideoPath) {
-    showToast("Hãy chọn video mẫu trong Kho Media trước.", "err");
+    showToast("Hãy chọn video mẫu trong Thư viện trước.", "err");
     return;
   }
   const profileName = els.learnProfileName.value.trim();
@@ -792,13 +1000,13 @@ async function handleLearnStyle(event) {
           display_name: els.learnDisplayName.value.trim(),
           sample_video_path: activeVideoPath,
           overwrite: Boolean(els.chkLearnOverwrite?.checked),
-          enable_asr: Boolean(els.chkStudioAsr?.checked),
+          enable_asr: Boolean(els.chkStudioAsr?.checked ?? true),
           use_claude: true,
         }),
       },
       { timeoutMs: 120000 }
     );
-    els.studioLearnOutput.textContent = JSON.stringify(data, null, 2);
+    if (els.studioLearnOutput) els.studioLearnOutput.textContent = JSON.stringify(data, null, 2);
     els.studioLearnForm.reset();
     selectedProfileName = data.profile.profile_name;
     await loadProfiles();
@@ -820,12 +1028,12 @@ async function handleCreateProfile(event) {
       }),
     });
     els.createProfileForm.reset();
-    els.createProfileStatus.textContent = `Đã tạo '${data.profile.profile_name}'.`;
+    if (els.createProfileStatus) els.createProfileStatus.textContent = `Đã tạo '${data.profile.profile_name}'.`;
     await loadProfiles();
-    showToast(`Đã tạo profile '${data.profile.profile_name}'`, "ok");
+    showToast(`Đã tạo mẫu '${data.profile.profile_name}'`, "ok");
   } catch (err) {
-    els.createProfileStatus.textContent = err.message;
-    showToast(`Lỗi tạo profile: ${err.message}`, "err");
+    if (els.createProfileStatus) els.createProfileStatus.textContent = err.message;
+    showToast(`Lỗi tạo mẫu: ${err.message}`, "err");
   }
 }
 
@@ -833,7 +1041,7 @@ async function checkSelectedProfileIntegrity() {
   if (!selectedProfileName) return;
   try {
     const { data } = await apiFetch(`/api/profiles/${encodeURIComponent(selectedProfileName)}/integrity`);
-    els.profileDetailOutput.textContent = JSON.stringify(data, null, 2);
+    if (els.profileDetailOutput) els.profileDetailOutput.textContent = JSON.stringify(data, null, 2);
   } catch (err) {
     showToast(err.message, "err");
   }
@@ -843,9 +1051,44 @@ async function exportSelectedProfileYaml() {
   if (!selectedProfileName) return;
   try {
     const { data } = await apiFetch(`/api/profiles/${encodeURIComponent(selectedProfileName)}/yaml`);
-    els.profileDetailOutput.textContent = data.yaml || "";
+    if (els.profileDetailOutput) els.profileDetailOutput.textContent = data.yaml || "";
   } catch (err) {
     showToast(err.message, "err");
+  }
+}
+
+async function listProfileBackups() {
+  if (!selectedProfileName) return;
+  try {
+    const { data } = await apiFetch(`/api/profiles/${encodeURIComponent(selectedProfileName)}/backups`);
+    const backups = data.backups || [];
+    if (els.profileBackupSelect) {
+      els.profileBackupSelect.innerHTML = backups.length
+        ? backups.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("")
+        : '<option value="">-- Chưa có backup --</option>';
+    }
+    showToast(`Tìm thấy ${backups.length} bản backup cho '${selectedProfileName}'.`, "info");
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+}
+
+async function rollbackSelectedProfile() {
+  const backupName = els.profileBackupSelect?.value || "";
+  if (!selectedProfileName || !backupName) {
+    showToast("Chọn một bản backup trước khi Rollback.", "err");
+    return;
+  }
+  try {
+    const { data } = await apiFetch(
+      `/api/profiles/${encodeURIComponent(selectedProfileName)}/rollback`,
+      { method: "POST", body: JSON.stringify({ backup_name: backupName }) }
+    );
+    if (els.profileDetailOutput) els.profileDetailOutput.textContent = JSON.stringify(data.profile, null, 2);
+    await loadProfiles();
+    showToast(`Đã khôi phục '${selectedProfileName}' từ ${backupName}.`, "ok");
+  } catch (err) {
+    showToast(`Lỗi rollback: ${err.message}`, "err");
   }
 }
 
@@ -853,41 +1096,45 @@ async function loadPersistentMemory() {
   try {
     const { data } = await apiFetch("/api/memory");
     const prefs = data.preferences || [];
-    els.memoryPrefsList.innerHTML = prefs.length
-      ? prefs
-          .map(
-            (p) => `
-          <div class="media-card">
-            <div class="card-main">
-              <div class="card-title">${escapeHtml(p.rule_text)}</div>
-              <div class="card-sub">${escapeHtml(p.category)}</div>
-            </div>
-            <button type="button" class="btn btn-danger-outline btn-xs btn-del-pref" data-pref-id="${escapeHtml(p.id)}">Xóa</button>
-          </div>`
-          )
-          .join("")
-      : '<p class="muted-sm">Chưa có quy tắc nào được lưu.</p>';
+    if (els.memoryPrefsList) {
+      els.memoryPrefsList.innerHTML = prefs.length
+        ? prefs
+            .map(
+              (p) => `
+            <div class="media-card">
+              <div class="card-main">
+                <div class="card-title">${escapeHtml(p.rule_text)}</div>
+                <div class="card-sub">${escapeHtml(p.category)}</div>
+              </div>
+              <button type="button" class="btn btn-danger-outline btn-xs btn-del-pref" data-pref-id="${escapeHtml(p.id)}">Xóa</button>
+            </div>`
+            )
+            .join("")
+        : '<p class="muted-sm">Chưa có quy tắc nào được lưu.</p>';
 
-    els.memoryPrefsList.querySelectorAll(".btn-del-pref").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        try {
-          await apiFetch(`/api/memory/preferences/${encodeURIComponent(btn.dataset.prefId)}`, {
-            method: "DELETE",
-          });
-          await loadPersistentMemory();
-        } catch (err) {
-          showToast(err.message, "err");
-        }
+      els.memoryPrefsList.querySelectorAll(".btn-del-pref").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/api/memory/preferences/${encodeURIComponent(btn.dataset.prefId)}`, {
+              method: "DELETE",
+            });
+            await loadPersistentMemory();
+          } catch (err) {
+            showToast(err.message, "err");
+          }
+        });
       });
-    });
+    }
 
     const assets = data.assets || {};
-    els.memoryAssetsBadges.innerHTML = `
-      <span class="chip">BGM: ${(assets.bgm || []).length}</span>
-      <span class="chip">SFX: ${(assets.sfx || []).length}</span>
-      <span class="chip">B-roll: ${(assets.broll || []).length}</span>
-      <span class="chip">Fonts: ${(assets.fonts || []).length}</span>
-    `;
+    if (els.memoryAssetsBadges) {
+      els.memoryAssetsBadges.innerHTML = `
+        <span class="chip">BGM: ${(assets.bgm || []).length}</span>
+        <span class="chip">SFX: ${(assets.sfx || []).length}</span>
+        <span class="chip">B-roll: ${(assets.broll || []).length}</span>
+        <span class="chip">Fonts: ${(assets.fonts || []).length}</span>
+      `;
+    }
   } catch (_) {
     // Silent fallback
   }
@@ -910,13 +1157,37 @@ async function handleAddMemoryPref(event) {
   }
 }
 
+async function estimateProcessingCost() {
+  try {
+    const { data } = await apiFetch("/api/editor/estimate-cost", {
+      method: "POST",
+      body: JSON.stringify({
+        video_path: activeVideoPath || null,
+        duration_sec: Number(lastAnalysisData?.metadata?.duration_sec || 30),
+        target_aspect_ratio: targetAspectRatio,
+        enable_asr: Boolean(els.chkStudioAsr?.checked ?? true),
+        use_claude: true,
+        preview: Boolean(els.chkRoughcutPreview?.checked),
+      }),
+    });
+    if (els.costEstimateBadge) {
+      els.costEstimateBadge.classList.remove("hidden");
+      els.costEstimateBadge.textContent = `Ước tính: ~$${data.total_estimated_usd} • ~${data.estimated_render_sec}s xử lý`;
+    }
+  } catch (err) {
+    showToast(`Lỗi ước tính chi phí: ${err.message}`, "err");
+  }
+}
+
 async function createEditingPlan() {
   if (!activeVideoPath) {
-    showToast("Hãy chọn một video từ Kho Media trước.", "err");
+    showToast("Hãy chọn một video từ Thư viện trước.", "err");
     return;
   }
   const profileName = els.studioPlanProfile?.value || selectedProfileName || "sample_viral_tiktok";
-  els.studioPlanSummary.textContent = `Đang lập kế hoạch dựng (${targetAspectRatio}) theo phong cách '${profileName}'...`;
+  if (els.studioPlanSummary) {
+    els.studioPlanSummary.textContent = `Đang lập kế hoạch dựng (${targetAspectRatio}) theo '${profileName}'...`;
+  }
   try {
     const { data } = await apiFetch(
       "/api/plan/create",
@@ -926,7 +1197,7 @@ async function createEditingPlan() {
           input_video_path: activeVideoPath,
           profile_name: profileName,
           target_aspect_ratio: targetAspectRatio,
-          enable_asr: Boolean(els.chkStudioAsr?.checked),
+          enable_asr: Boolean(els.chkStudioAsr?.checked ?? true),
           use_claude: true,
         }),
       },
@@ -938,20 +1209,26 @@ async function createEditingPlan() {
     if (plan.segments?.[0]) inspectSegment(plan.segments[0]);
     applyRbacUi();
 
-    els.studioPlanSummary.textContent =
-      `${plan.segments.length} phân đoạn • Thời lượng sau cắt: ${plan.estimated_output_duration_sec}s (đã bỏ ${plan.removed_silence_sec}s lặng)`;
+    if (els.studioPlanSummary) {
+      els.studioPlanSummary.textContent =
+        `${plan.segments.length} phân đoạn • Thời lượng sau cắt: ${plan.estimated_output_duration_sec}s (đã bỏ ${plan.removed_silence_sec}s lặng)`;
+    }
     renderTimeline();
     await loadVideoHistory();
     showToast("Đã lập xong kế hoạch dựng AI!", "ok");
   } catch (err) {
-    els.studioPlanSummary.textContent = `Lỗi: ${err.message}`;
+    if (els.studioPlanSummary) els.studioPlanSummary.textContent = `Lỗi: ${err.message}`;
     showToast(`Lỗi lập Plan: ${err.message}`, "err");
   }
 }
 
 async function renderRoughCut() {
   if (!lastEditingPlan) {
-    showToast("Hãy lập kế hoạch AI trước khi xuất video.", "err");
+    if (activeVideoPath) {
+      await runOneClickEdit(Boolean(els.chkRoughcutPreview?.checked));
+      return;
+    }
+    showToast("Hãy chọn video và lập kế hoạch trước khi xuất.", "err");
     return;
   }
   const useSubtitles = Boolean(els.chkFullSubtitles?.checked ?? true);
@@ -981,28 +1258,22 @@ async function renderRoughCut() {
   try {
     const { data } = await apiFetch(
       endpoint,
-      {
-        method: "POST",
-        body: JSON.stringify(bodyPayload),
-      },
+      { method: "POST", body: JSON.stringify(bodyPayload) },
       { timeoutMs: 300000 }
     );
     renderedVideoPath = data.exported_path || data.output_path;
     lastQcReport = data.qc_report || null;
-    els.btnViewRendered.disabled = false;
+    if (els.btnViewRendered) els.btnViewRendered.disabled = false;
     if (els.btnRunQc) els.btnRunQc.disabled = false;
     if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
     loadVideoIntoPlayer(renderedVideoPath, "rendered");
-    if (data.qc_report) renderQcReport(data.qc_report);
-    await Promise.all([loadWorkspaceFiles(), loadVideoHistory()]);
+    if (lastQcReport) renderQcReport(lastQcReport);
+    await Promise.all([loadWorkspaceFiles(), loadVideoHistory(), loadUserQuota()]);
     if (userLocalDirHandle && els.chkAutoSaveBrowserFolder?.checked) {
       await saveArtifactToUserLocalFolder(renderedVideoPath, null, lastQcReport);
     }
     const qcTag = data.qc_score != null ? `, QC ${data.qc_score}%` : "";
-    showToast(
-      `Xuất video thành công (${data.width}×${data.height}, ${data.duration_sec}s${qcTag})!`,
-      "ok"
-    );
+    showToast(`Xuất video thành công (${data.width}×${data.height}, ${data.duration_sec}s${qcTag})!`, "ok");
   } catch (err) {
     showToast(`Lỗi xuất video: ${err.message}`, "err");
   }
@@ -1012,17 +1283,17 @@ function updateDiagnosticsBanner(workspaceData) {
   if (!els.studioDiagnosticsBanner || !workspaceData) return;
   const warnings = [];
   if (!workspaceData.ffmpeg_available) {
-    warnings.push("Thiếu FFmpeg trong PATH/imageio-ffmpeg — không thể render video trên máy này.");
+    warnings.push("Thiếu FFmpeg trong hệ thống — không thể render trực tiếp tại máy này.");
   }
   if (!workspaceData.claude_api_configured) {
-    warnings.push("Chưa cấu hình ANTHROPIC_API_KEY — AI Planner sẽ chạy ở chế độ Heuristic Fallback.");
+    warnings.push("Chưa có khóa API — AI đang chạy chế độ cơ bản. Kết nối khóa API trong .env để có kết quả tốt hơn.");
   }
   if (!warnings.length) {
-    els.studioDiagnosticsBanner.className = "diagnostics-banner hidden";
+    els.studioDiagnosticsBanner.className = "amber-notice hidden";
     els.studioDiagnosticsBanner.textContent = "";
     return;
   }
-  els.studioDiagnosticsBanner.className = `diagnostics-banner ${workspaceData.ffmpeg_available ? "" : "err"}`;
+  els.studioDiagnosticsBanner.className = `amber-notice ${workspaceData.ffmpeg_available ? "" : "err"}`;
   els.studioDiagnosticsBanner.textContent = warnings.join(" • ");
 }
 
@@ -1057,21 +1328,23 @@ function updateJobProgress(visible, pct = 0, label = "") {
 }
 
 const STAGE_LABELS = {
-  analyze: "Đang phân tích video & ASR...",
+  analyze: "Đang phân tích video & giọng nói...",
   plan: "Đang lập kế hoạch Hook–Main–Ending...",
   render: "Đang render FFmpeg đa lớp...",
   qc: "Đang kiểm tra QC 8 hạng mục...",
   export: "Đang lưu file & QC report...",
 };
 
-async function runOneClickEdit() {
+async function runOneClickEdit(forcePreview = false) {
   if (!activeVideoPath) {
-    showToast("Hãy chọn một video từ Kho Media trước.", "err");
+    showToast("Hãy chọn một video từ Thư viện trước.", "err");
     return;
   }
+  const previewFlag = Boolean(forcePreview || els.chkRoughcutPreview?.checked);
   const profileName = els.studioPlanProfile?.value || selectedProfileName || "sample_viral_tiktok";
-  updateJobProgress(true, 5, `Đang khởi tạo job (${profileName})...`);
-  showToast(`Đang chạy One-Click Edit nền (${profileName}, ${targetAspectRatio})...`, "info");
+  updateJobProgress(true, 5, `Khởi tạo dựng (${profileName})...`);
+  showToast(`Đang dựng tự động bằng AI (${profileName}, ${targetAspectRatio})...`, "info");
+
   try {
     const { data: queued } = await apiFetch("/api/jobs/one-click-async", {
       method: "POST",
@@ -1079,8 +1352,8 @@ async function runOneClickEdit() {
         input_video_path: activeVideoPath,
         profile_name: profileName,
         target_aspect_ratio: targetAspectRatio,
-        preview: Boolean(els.chkRoughcutPreview?.checked),
-        auto_export: Boolean(els.chkRoughcutExport?.checked),
+        preview: previewFlag,
+        auto_export: Boolean(els.chkRoughcutExport?.checked ?? true),
         enable_asr: Boolean(els.chkStudioAsr?.checked ?? true),
         use_claude: true,
         auto_repair: Boolean(els.chkFullRepair?.checked ?? true),
@@ -1106,24 +1379,25 @@ async function runOneClickEdit() {
     if (finalJob.plan) {
       lastEditingPlan = finalJob.plan;
       renderTimeline();
+      applyRbacUi();
     }
     renderedVideoPath = finalJob.exported_path || finalJob.rendered_path || "";
     lastQcReport = finalJob.qc_report || null;
     if (renderedVideoPath) {
-      els.btnViewRendered.disabled = false;
+      if (els.btnViewRendered) els.btnViewRendered.disabled = false;
       if (els.btnRunQc) els.btnRunQc.disabled = false;
       if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
       loadVideoIntoPlayer(renderedVideoPath, "rendered");
     }
     if (lastQcReport) renderQcReport(lastQcReport);
-    await Promise.all([loadWorkspaceFiles(), loadVideoHistory(), loadBatchJobs()]);
+    await Promise.all([loadWorkspaceFiles(), loadVideoHistory(), loadBatchJobs(), loadUserQuota()]);
     if (renderedVideoPath && userLocalDirHandle && els.chkAutoSaveBrowserFolder?.checked) {
       await saveArtifactToUserLocalFolder(renderedVideoPath, null, lastQcReport);
     }
-    showToast(`One-Click Edit hoàn tất! (QC ${finalJob.qc_score ?? 100}%)`, "ok");
+    showToast(`Dựng AI hoàn tất! (QC ${finalJob.qc_score ?? 100}%)`, "ok");
   } catch (err) {
     updateJobProgress(false);
-    showToast(`Lỗi One-Click Edit: ${err.message}`, "err");
+    showToast(`Lỗi dựng AI: ${err.message}`, "err");
   }
 }
 
@@ -1145,41 +1419,6 @@ async function runManualQcInspect() {
   }
 }
 
-async function listProfileBackups() {
-  if (!selectedProfileName) return;
-  try {
-    const { data } = await apiFetch(`/api/profiles/${encodeURIComponent(selectedProfileName)}/backups`);
-    const backups = data.backups || [];
-    if (els.profileBackupSelect) {
-      els.profileBackupSelect.innerHTML = backups.length
-        ? backups.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("")
-        : '<option value="">-- Chưa có backup --</option>';
-    }
-    showToast(`Tìm thấy ${backups.length} bản backup cho '${selectedProfileName}'.`, "info");
-  } catch (err) {
-    showToast(err.message, "err");
-  }
-}
-
-async function rollbackSelectedProfile() {
-  const backupName = els.profileBackupSelect?.value || "";
-  if (!selectedProfileName || !backupName) {
-    showToast("Chọn một bản backup trước khi Rollback.", "err");
-    return;
-  }
-  try {
-    const { data } = await apiFetch(
-      `/api/profiles/${encodeURIComponent(selectedProfileName)}/rollback`,
-      { method: "POST", body: JSON.stringify({ backup_name: backupName }) }
-    );
-    els.profileDetailOutput.textContent = JSON.stringify(data.profile, null, 2);
-    await loadProfiles();
-    showToast(`Đã khôi phục '${selectedProfileName}' từ ${backupName}.`, "ok");
-  } catch (err) {
-    showToast(`Lỗi rollback: ${err.message}`, "err");
-  }
-}
-
 async function loadBatchJobs() {
   if (!els.jobsList) return;
   try {
@@ -1191,14 +1430,14 @@ async function loadBatchJobs() {
             (j) => `
         <div class="media-card">
           <div class="card-main">
-            <div class="card-title">${escapeHtml(j.job_id)} • ${escapeHtml(j.status)}</div>
-            <div class="card-sub">${escapeHtml(j.profile_name)} (${escapeHtml(j.target_aspect_ratio)}) • QC ${j.qc_score ?? "--"}%</div>
+            <div class="card-title">${escapeHtml(j.job_id)} • ${j.progress_percent ?? 0}%</div>
+            <div class="card-sub">${escapeHtml(j.profile_name)} (${escapeHtml(j.target_aspect_ratio)}) • ${escapeHtml(j.status)}</div>
           </div>
-          ${j.status === "failed" ? `<button type="button" class="btn btn-soft btn-xs btn-resume-job" data-job-id="${escapeHtml(j.job_id)}">Resume</button>` : `<span class="chip ${j.status === "completed" ? "ok" : ""}">${escapeHtml(j.status)}</span>`}
+          ${j.status === "failed" ? `<button type="button" class="btn btn-outline btn-xs btn-resume-job" data-job-id="${escapeHtml(j.job_id)}">Resume</button>` : `<span class="chip ${j.status === "completed" ? "ok" : ""}">${escapeHtml(j.status)}</span>`}
         </div>`
           )
           .join("")
-      : '<p class="muted-sm">Chưa có job batch nào.</p>';
+      : '<p class="muted-sm">Chưa có tác vụ nào.</p>';
 
     els.jobsList.querySelectorAll(".btn-resume-job").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -1226,7 +1465,7 @@ async function runBatchJobs() {
         profile_name: profileName,
         target_aspect_ratio: targetAspectRatio,
         preview: Boolean(els.chkRoughcutPreview?.checked),
-        auto_export: Boolean(els.chkRoughcutExport?.checked),
+        auto_export: Boolean(els.chkRoughcutExport?.checked ?? true),
         enable_asr: Boolean(els.chkStudioAsr?.checked ?? true),
         use_claude: true,
         auto_repair: Boolean(els.chkFullRepair?.checked ?? true),
@@ -1234,7 +1473,7 @@ async function runBatchJobs() {
     });
     await loadBatchJobs();
     if (!data.total_videos) {
-      showToast("Thư mục input/ cá nhân hiện chưa có video nào.", "info");
+      showToast("Thư viện cá nhân hiện chưa có video nào.", "info");
       return;
     }
     const targetIds = new Set((data.jobs || []).map((j) => j.job_id));
@@ -1246,7 +1485,7 @@ async function runBatchJobs() {
       const finished = tracked.filter((j) => j.status === "completed" || j.status === "failed");
       if (tracked.length && finished.length === tracked.length) {
         const okCount = tracked.filter((j) => j.status === "completed").length;
-        await Promise.all([loadWorkspaceFiles(), loadVideoHistory()]);
+        await Promise.all([loadWorkspaceFiles(), loadVideoHistory(), loadUserQuota()]);
         showToast(`Batch hoàn tất: ${okCount}/${tracked.length} video thành công.`, "ok");
         return;
       }
@@ -1265,7 +1504,7 @@ function openFsDb() {
       reject(new Error("IndexedDB unavailable"));
       return;
     }
-    const req = indexedDB.open("videoai_fs_handles", 1);
+    const req = indexedDB.open("framemint_fs_handles", 1);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains("handles")) {
         req.result.createObjectStore("handles");
@@ -1282,7 +1521,7 @@ async function saveDirHandleToIdb(key, handle) {
     const tx = db.transaction("handles", "readwrite");
     tx.objectStore("handles").put(handle, key);
   } catch (_) {
-    // Ignore IDB failures on restricted origins
+    // Ignore
   }
 }
 
@@ -1323,14 +1562,14 @@ async function restoreUserLocalFolder() {
 async function pickUserLocalFolder() {
   if (!window.showDirectoryPicker) {
     showToast(
-      "Trình duyệt này chưa hỗ trợ chọn thư mục trực tiếp (hãy dùng Chrome/Edge, hoặc dùng tải về tự động).",
+      "Trình duyệt này chưa hỗ trợ chọn thư mục trực tiếp (hãy dùng Chrome/Edge, hoặc tải về trực tiếp).",
       "info"
     );
     return;
   }
   try {
     const handle = await window.showDirectoryPicker({
-      id: "videoai_user_export",
+      id: "framemint_user_export",
       mode: "readwrite",
     });
     userLocalDirHandle = handle;
@@ -1373,7 +1612,7 @@ function triggerBrowserDownload(streamUrl, filename) {
 
 async function saveArtifactToUserLocalFolder(videoPath, customFilename = null, qcReportObj = null) {
   if (!videoPath) return;
-  const cleanName = customFilename || String(videoPath).split(/[\\/]/).pop() || "video_edited.mp4";
+  const cleanName = customFilename || String(videoPath).split(/[\\/]/).pop() || "framemint_video.mp4";
   const streamUrl = buildUrl(
     `/api/media/stream?path=${encodeURIComponent(videoPath)}&token=${encodeURIComponent(authToken)}`
   );
@@ -1411,9 +1650,9 @@ async function saveArtifactToUserLocalFolder(videoPath, customFilename = null, q
       await qcWritable.write(JSON.stringify(qcReportObj, null, 2));
       await qcWritable.close();
     }
-    showToast(`Đã lưu trực tiếp vào '${userLocalDirHandle.name}/${uniqueName}'!`, "ok");
+    showToast(`Đã lưu vào '${userLocalDirHandle.name}/${uniqueName}'!`, "ok");
   } catch (err) {
-    showToast(`Không ghi trực tiếp được (${err.message}), chuyển sang tải về trình duyệt.`, "info");
+    showToast(`Chuyển sang tải trực tiếp (${err.message})`, "info");
     triggerBrowserDownload(streamUrl, cleanName);
   }
 }
@@ -1434,12 +1673,16 @@ async function browseServerExportDir() {
 }
 
 function renderExportConfig(data) {
-  els.exportDirInput.value = data.export_dir;
-  els.exportExistsBadge.textContent = `Tồn tại: ${data.exists ? "Có" : "Chưa"}`;
-  els.exportExistsBadge.className = `chip ${data.exists ? "ok" : "err"}`;
-  els.exportWritableBadge.textContent = `Quyền ghi: ${data.writable ? "OK" : "Không"}`;
-  els.exportWritableBadge.className = `chip ${data.writable ? "ok" : "err"}`;
-  els.exportSourceBadge.textContent = `Nguồn: ${data.source}`;
+  if (els.exportDirInput) els.exportDirInput.value = data.export_dir;
+  if (els.exportExistsBadge) {
+    els.exportExistsBadge.textContent = `Tồn tại: ${data.exists ? "Có" : "Chưa"}`;
+    els.exportExistsBadge.className = `chip ${data.exists ? "ok" : "err"}`;
+  }
+  if (els.exportWritableBadge) {
+    els.exportWritableBadge.textContent = `Quyền ghi: ${data.writable ? "OK" : "Không"}`;
+    els.exportWritableBadge.className = `chip ${data.writable ? "ok" : "err"}`;
+  }
+  if (els.exportSourceBadge) els.exportSourceBadge.textContent = `Nguồn: ${data.source}`;
 }
 
 async function loadExportConfig() {
@@ -1469,7 +1712,10 @@ async function saveExportDir(event) {
 async function testWriteExportFile() {
   try {
     const { data } = await apiFetch("/api/export/test", { method: "POST" });
-    els.exportLog.textContent = JSON.stringify(data, null, 2);
+    if (els.exportLog) {
+      els.exportLog.classList.remove("hidden");
+      els.exportLog.textContent = JSON.stringify(data, null, 2);
+    }
     await Promise.all([loadWorkspaceFiles(), loadVideoHistory()]);
     showToast(`Đã ghi file kiểm chứng: ${data.filename}`, "ok");
   } catch (err) {
@@ -1485,76 +1731,82 @@ async function loadAdminData() {
       apiFetch("/api/admin/audit-logs"),
     ]);
     const stats = usersRes.data.stats || {};
-    els.adminStatsBadges.innerHTML = `
-      <span class="chip">Tổng: ${stats.total ?? 0}</span>
-      <span class="chip ok">Hoạt động: ${stats.active ?? 0}</span>
-      <span class="chip err">Khóa: ${stats.locked ?? 0}</span>
-    `;
-
-    els.adminUsersBody.innerHTML = "";
-    (usersRes.data.users || []).forEach((u) => {
-      const tr = document.createElement("tr");
-      const isSelf = currentUser && u.id === currentUser.id;
-      tr.innerHTML = `
-        <td><strong>${escapeHtml(u.username)}</strong></td>
-        <td>
-          <select class="admin-role-select" data-user-id="${u.id}">
-            <option value="viewer" ${u.role === "viewer" ? "selected" : ""}>viewer</option>
-            <option value="editor" ${u.role === "editor" ? "selected" : ""}>editor</option>
-            <option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option>
-          </select>
-        </td>
-        <td><span class="chip ${u.is_active ? "ok" : "err"}">${u.is_active ? "Mở" : "Khóa"}</span></td>
-        <td>
-          <button type="button" class="btn btn-xs ${u.is_active ? "btn-danger-outline" : "btn-soft"} admin-status-btn" data-user-id="${u.id}" data-next-active="${u.is_active ? "false" : "true"}" ${isSelf ? "disabled" : ""}>
-            ${u.is_active ? "Khóa" : "Mở"}
-          </button>
-        </td>
+    if (els.adminStatsBadges) {
+      els.adminStatsBadges.innerHTML = `
+        <span class="chip">Tổng: ${stats.total ?? 0}</span>
+        <span class="chip ok">Hoạt động: ${stats.active ?? 0}</span>
+        <span class="chip err">Khóa: ${stats.locked ?? 0}</span>
       `;
-      els.adminUsersBody.appendChild(tr);
-    });
+    }
 
-    els.adminUsersBody.querySelectorAll(".admin-role-select").forEach((sel) => {
-      sel.addEventListener("change", async () => {
-        try {
-          const { data } = await apiFetch(`/api/admin/users/${sel.dataset.userId}/role`, {
-            method: "PATCH",
-            body: JSON.stringify({ role: sel.value }),
-          });
-          showToast(`Đã đổi vai trò '${data.user.username}' → ${data.user.role}`, "ok");
-          await loadAdminData();
-        } catch (err) {
-          showToast(err.message, "err");
-          await loadAdminData();
-        }
+    if (els.adminUsersBody) {
+      els.adminUsersBody.innerHTML = "";
+      (usersRes.data.users || []).forEach((u) => {
+        const tr = document.createElement("tr");
+        const isSelf = currentUser && u.id === currentUser.id;
+        tr.innerHTML = `
+          <td><strong>${escapeHtml(u.username)}</strong></td>
+          <td>
+            <select class="admin-role-select" data-user-id="${u.id}">
+              <option value="viewer" ${u.role === "viewer" ? "selected" : ""}>viewer</option>
+              <option value="editor" ${u.role === "editor" ? "selected" : ""}>editor</option>
+              <option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option>
+            </select>
+          </td>
+          <td><span class="chip ${u.is_active ? "ok" : "err"}">${u.is_active ? "Mở" : "Khóa"}</span></td>
+          <td>
+            <button type="button" class="btn btn-xs ${u.is_active ? "btn-danger-outline" : "btn-outline"} admin-status-btn" data-user-id="${u.id}" data-next-active="${u.is_active ? "false" : "true"}" ${isSelf ? "disabled" : ""}>
+              ${u.is_active ? "Khóa" : "Mở"}
+            </button>
+          </td>
+        `;
+        els.adminUsersBody.appendChild(tr);
       });
-    });
 
-    els.adminUsersBody.querySelectorAll(".admin-status-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        try {
-          await apiFetch(`/api/admin/users/${btn.dataset.userId}/status`, {
-            method: "PATCH",
-            body: JSON.stringify({ is_active: btn.dataset.nextActive === "true" }),
-          });
-          await loadAdminData();
-        } catch (err) {
-          showToast(err.message, "err");
-        }
+      els.adminUsersBody.querySelectorAll(".admin-role-select").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          try {
+            const { data } = await apiFetch(`/api/admin/users/${sel.dataset.userId}/role`, {
+              method: "PATCH",
+              body: JSON.stringify({ role: sel.value }),
+            });
+            showToast(`Đã đổi vai trò '${data.user.username}' → ${data.user.role}`, "ok");
+            await loadAdminData();
+          } catch (err) {
+            showToast(err.message, "err");
+            await loadAdminData();
+          }
+        });
       });
-    });
 
-    els.adminAuditBody.innerHTML = (logsRes.data.logs || [])
-      .slice(0, 25)
-      .map(
-        (l) => `
-      <tr>
-        <td><code>${escapeHtml(l.username)}</code></td>
-        <td><strong>${escapeHtml(l.action)}</strong></td>
-        <td>${escapeHtml(l.detail)}</td>
-      </tr>`
-      )
-      .join("");
+      els.adminUsersBody.querySelectorAll(".admin-status-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/api/admin/users/${btn.dataset.userId}/status`, {
+              method: "PATCH",
+              body: JSON.stringify({ is_active: btn.dataset.nextActive === "true" }),
+            });
+            await loadAdminData();
+          } catch (err) {
+            showToast(err.message, "err");
+          }
+        });
+      });
+    }
+
+    if (els.adminAuditBody) {
+      els.adminAuditBody.innerHTML = (logsRes.data.logs || [])
+        .slice(0, 25)
+        .map(
+          (l) => `
+        <tr>
+          <td><code>${escapeHtml(l.username)}</code></td>
+          <td><strong>${escapeHtml(l.action)}</strong></td>
+          <td>${escapeHtml(l.detail)}</td>
+        </tr>`
+        )
+        .join("");
+    }
   } catch (err) {
     showToast(`Lỗi tải dữ liệu quản trị: ${err.message}`, "err");
   }
@@ -1567,6 +1819,7 @@ async function refreshStudioData() {
     loadProfiles(),
     loadExportConfig(),
     loadPersistentMemory(),
+    loadUserQuota(),
     restoreUserLocalFolder(),
   ];
   if (hasPerm("users:manage")) tasks.push(loadAdminData());
@@ -1595,23 +1848,52 @@ async function bootstrapSession() {
 }
 
 function init() {
-  if (bootstrapData && bootstrapData.show_demo_admin_hint === false && els.quickDemoBox) {
-    els.quickDemoBox.classList.add("hidden");
-  }
+  els.tabBtnRegister?.addEventListener("click", () => switchAuthTab("register"));
+  els.tabBtnLogin?.addEventListener("click", () => switchAuthTab("login"));
+  els.registerForm?.addEventListener("submit", handleRegister);
+  els.verifyEmailForm?.addEventListener("submit", handleVerifyEmail);
+  els.btnResendOtp?.addEventListener("click", handleResendOtp);
+  els.loginForm?.addEventListener("submit", handleLogin);
 
-  els.tabBtnRegister.addEventListener("click", () => switchAuthTab("register"));
-  els.tabBtnLogin.addEventListener("click", () => switchAuthTab("login"));
-  els.registerForm.addEventListener("submit", handleRegister);
-  els.loginForm.addEventListener("submit", handleLogin);
-  els.btnFillAdmin.addEventListener("click", () => {
-    switchAuthTab("login");
-    els.loginIdentifier.value = "admin";
-    els.loginPassword.value = "Admin@123";
+  els.btnOpenTerms?.addEventListener("click", openTermsModal);
+  els.btnCloseTerms?.addEventListener("click", () => els.termsModal?.classList.add("hidden"));
+  els.btnAcceptTermsModal?.addEventListener("click", () => {
+    if (els.regTerms) els.regTerms.checked = true;
+    els.termsModal?.classList.add("hidden");
   });
-  els.btnLogout.addEventListener("click", () => logoutToAuth(""));
+
+  els.userHeaderChip?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    els.accountPopover?.classList.toggle("hidden");
+    loadUserQuota();
+  });
+  document.addEventListener("click", (e) => {
+    if (els.accountPopover && !e.target.closest(".avatar-menu-wrap")) {
+      els.accountPopover.classList.add("hidden");
+    }
+  });
+  els.btnWipeAccountData?.addEventListener("click", wipeAccountData);
+  els.btnLogout?.addEventListener("click", () => logoutToAuth(""));
 
   document.querySelectorAll("[data-rail-tab]").forEach((btn) => {
     btn.addEventListener("click", () => switchRailTab(btn.dataset.railTab));
+  });
+
+  // Mobile & Tablet drawer/sheet toggles
+  els.btnMobileDrawer?.addEventListener("click", () => {
+    if (els.toolDrawer?.classList.contains("open")) closeMobileSheets();
+    else openDrawerSheet(activeRailTab);
+  });
+  els.btnCloseDrawer?.addEventListener("click", closeMobileSheets);
+  els.drawerBackdrop?.addEventListener("click", closeMobileSheets);
+
+  document.querySelectorAll("[data-mob-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-mob-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      const tab = btn.dataset.mobTab;
+      if (tab === "ai") openInspectorSheet();
+      else openDrawerSheet(tab);
+    });
   });
 
   document.querySelectorAll("[data-ratio-btn]").forEach((btn) => {
@@ -1621,67 +1903,90 @@ function init() {
   document.querySelectorAll("[data-video-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       activeVideoTab = btn.dataset.videoTab;
-      document.querySelectorAll("[data-video-tab]").forEach((b) => {
-        b.classList.toggle("active", b === btn);
-      });
+      document.querySelectorAll("[data-video-tab]").forEach((b) => b.classList.toggle("active", b === btn));
       renderVideoHistoryList();
     });
   });
 
-  els.btnViewSource.addEventListener("click", () => {
+  els.btnViewSource?.addEventListener("click", () => {
     if (activeVideoPath) loadVideoIntoPlayer(activeVideoPath, "source");
   });
-  els.btnViewRendered.addEventListener("click", () => {
+  els.btnViewRendered?.addEventListener("click", () => {
     if (renderedVideoPath) loadVideoIntoPlayer(renderedVideoPath, "rendered");
   });
 
-  els.btnTimelinePlay.addEventListener("click", () => {
+  els.btnTimelinePlay?.addEventListener("click", () => {
     const v = els.studioVideoPlayer;
     if (!v || v.classList.contains("hidden")) return;
     if (v.paused) v.play();
     else v.pause();
   });
+  els.btnTimelineCut?.addEventListener("click", createEditingPlan);
 
   if (els.studioVideoPlayer) {
     els.studioVideoPlayer.addEventListener("timeupdate", () => {
       const v = els.studioVideoPlayer;
-      els.timelineTimecode.textContent = `${formatTime(v.currentTime)} / ${formatTime(v.duration || 0)}`;
+      const dur = v.duration || 0;
+      if (els.timelineTimecode) els.timelineTimecode.textContent = `${formatTime(v.currentTime)} / ${formatTime(dur)}`;
+      if (els.timelinePlayhead && dur > 0) {
+        const pct = Math.min(99, Math.max(1, (v.currentTime / dur) * 100));
+        els.timelinePlayhead.style.left = `${pct.toFixed(2)}%`;
+      }
+      updateStageCaption();
     });
   }
 
-  els.btnScanFiles.addEventListener("click", loadWorkspaceFiles);
-  els.btnStudioUpload.addEventListener("click", uploadStudioVideo);
-  els.btnStudioAnalyze.addEventListener("click", runStudioAnalysis);
-  els.btnStudioAnalyzeQuick.addEventListener("click", runStudioAnalysis);
-  els.btnReloadProfiles.addEventListener("click", loadProfiles);
-  els.studioPlanProfile.addEventListener("change", () => selectProfile(els.studioPlanProfile.value));
-  els.studioLearnForm.addEventListener("submit", handleLearnStyle);
-  els.createProfileForm.addEventListener("submit", handleCreateProfile);
-  els.btnCheckProfileIntegrity.addEventListener("click", checkSelectedProfileIntegrity);
-  els.btnExportProfileYaml.addEventListener("click", exportSelectedProfileYaml);
-  if (els.btnListProfileBackups) els.btnListProfileBackups.addEventListener("click", listProfileBackups);
-  if (els.btnRollbackProfile) els.btnRollbackProfile.addEventListener("click", rollbackSelectedProfile);
-  els.btnReloadMemory.addEventListener("click", loadPersistentMemory);
-  els.memoryPrefForm.addEventListener("submit", handleAddMemoryPref);
-  els.btnCreatePlan.addEventListener("click", createEditingPlan);
-  els.btnRenderTop.addEventListener("click", renderRoughCut);
-  els.btnRenderSide.addEventListener("click", renderRoughCut);
-  if (els.btnOneClickEdit) els.btnOneClickEdit.addEventListener("click", runOneClickEdit);
-  if (els.btnRunQc) els.btnRunQc.addEventListener("click", runManualQcInspect);
-  if (els.btnRunBatch) els.btnRunBatch.addEventListener("click", runBatchJobs);
-  if (els.btnReloadJobs) els.btnReloadJobs.addEventListener("click", loadBatchJobs);
-  if (els.btnPickUserFolder) els.btnPickUserFolder.addEventListener("click", pickUserLocalFolder);
-  if (els.btnSaveRenderedToFolder) {
-    els.btnSaveRenderedToFolder.addEventListener("click", () => {
-      if (renderedVideoPath) saveArtifactToUserLocalFolder(renderedVideoPath, null, lastQcReport);
+  // Click + Drag-and-drop Upload
+  els.btnStudioUpload?.addEventListener("click", () => els.studioUploadInput?.click());
+  els.studioUploadInput?.addEventListener("change", () => {
+    const file = els.studioUploadInput?.files?.[0];
+    if (file) uploadStudioVideoFile(file);
+  });
+  if (els.uploadDropzone) {
+    els.uploadDropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      els.uploadDropzone.classList.add("drag-over");
+    });
+    els.uploadDropzone.addEventListener("dragleave", () => els.uploadDropzone.classList.remove("drag-over"));
+    els.uploadDropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      els.uploadDropzone.classList.remove("drag-over");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) uploadStudioVideoFile(file);
     });
   }
-  if (els.btnBrowseServerExportDir) {
-    els.btnBrowseServerExportDir.addEventListener("click", browseServerExportDir);
-  }
-  els.exportDirForm.addEventListener("submit", saveExportDir);
-  els.btnTestExport.addEventListener("click", testWriteExportFile);
-  els.btnReloadAdmin.addEventListener("click", loadAdminData);
+
+  els.btnScanFiles?.addEventListener("click", loadWorkspaceFiles);
+  els.btnStudioAnalyze?.addEventListener("click", runStudioAnalysis);
+  els.btnStudioAnalyzeQuick?.addEventListener("click", runStudioAnalysis);
+  els.btnReloadProfiles?.addEventListener("click", loadProfiles);
+  els.studioPlanProfile?.addEventListener("change", () => selectProfile(els.studioPlanProfile.value));
+  els.studioLearnForm?.addEventListener("submit", handleLearnStyle);
+  els.createProfileForm?.addEventListener("submit", handleCreateProfile);
+  els.btnCheckProfileIntegrity?.addEventListener("click", checkSelectedProfileIntegrity);
+  els.btnExportProfileYaml?.addEventListener("click", exportSelectedProfileYaml);
+  els.btnListProfileBackups?.addEventListener("click", listProfileBackups);
+  els.btnRollbackProfile?.addEventListener("click", rollbackSelectedProfile);
+  els.btnReloadMemory?.addEventListener("click", loadPersistentMemory);
+  els.memoryPrefForm?.addEventListener("submit", handleAddMemoryPref);
+  els.btnCreatePlan?.addEventListener("click", createEditingPlan);
+  els.btnEstimateCost?.addEventListener("click", estimateProcessingCost);
+  els.btnRenderTop?.addEventListener("click", renderRoughCut);
+  els.btnRenderSide?.addEventListener("click", renderRoughCut);
+  els.btnOneClickEdit?.addEventListener("click", () => runOneClickEdit(false));
+  els.btnQuickPreview?.addEventListener("click", () => runOneClickEdit(true));
+  els.btnMobileAiPill?.addEventListener("click", () => runOneClickEdit(false));
+  els.btnRunQc?.addEventListener("click", runManualQcInspect);
+  els.btnRunBatch?.addEventListener("click", runBatchJobs);
+  els.btnReloadJobs?.addEventListener("click", loadBatchJobs);
+  els.btnPickUserFolder?.addEventListener("click", pickUserLocalFolder);
+  els.btnSaveRenderedToFolder?.addEventListener("click", () => {
+    if (renderedVideoPath) saveArtifactToUserLocalFolder(renderedVideoPath, null, lastQcReport);
+  });
+  els.btnBrowseServerExportDir?.addEventListener("click", browseServerExportDir);
+  els.exportDirForm?.addEventListener("submit", saveExportDir);
+  els.btnTestExport?.addEventListener("click", testWriteExportFile);
+  els.btnReloadAdmin?.addEventListener("click", loadAdminData);
 
   bootstrapSession();
 }

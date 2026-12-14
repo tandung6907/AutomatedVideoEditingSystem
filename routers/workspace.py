@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from core.auth import PERMISSION_LABELS, has_permission
 from models import UserModel
@@ -65,14 +66,65 @@ async def upload_input_video(
     current_user: UserModel = Depends(require_permission("export:test")),
 ) -> dict[str, Any]:
     try:
-        content = await file.read()
-        return ctx.workspace_service.save_uploaded_video(
+        return await ctx.workspace_service.save_uploaded_video_stream(
             filename=file.filename or "upload.mp4",
-            content=content,
+            upload_file=file,
             current_user=current_user,
         )
     finally:
         await file.close()
+
+
+@router.delete("/videos/file")
+def delete_user_video_file(
+    path: str = Query(..., min_length=1, max_length=500),
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.workspace_service.delete_user_file(path, current_user)
+
+
+@router.get("/account/quota")
+def get_my_quota(
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    if ctx.quota_manager is None:
+        return {"unlimited": True}
+    return ctx.quota_manager.get_user_quota_status(current_user)
+
+
+@router.delete("/account/data")
+def delete_my_account_data(
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.workspace_service.delete_user_account_data(current_user)
+
+
+class PresignUploadRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_type: str = Field(default="video/mp4", max_length=120)
+
+
+@router.post("/storage/presign-upload")
+def presign_storage_upload(
+    payload: PresignUploadRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.workspace_service.presign_upload(
+        payload.filename, payload.content_type, current_user
+    )
+
+
+@router.get("/storage/presign-download")
+def presign_storage_download(
+    object_key: str = Query(..., min_length=1, max_length=500),
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.workspace_service.presign_download(object_key, current_user)
 
 
 @router.get("/videos/editing")

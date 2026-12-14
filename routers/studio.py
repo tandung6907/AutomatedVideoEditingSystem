@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 
+from core.cost_estimator import estimate_video_processing_cost
 from models import UserModel
 from routers.deps import AppContext, get_ctx, require_permission
 from schemas.analysis import AnalyzeVideoRequest
@@ -111,3 +113,36 @@ def inspect_quality_endpoint(
     current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> dict[str, Any]:
     return ctx.studio_service.inspect_quality(payload, current_user)
+
+
+class CostEstimateRequest(BaseModel):
+    video_path: str | None = None
+    duration_sec: float = Field(default=30.0, ge=0.5, le=7200.0)
+    target_aspect_ratio: str = "9:16"
+    enable_asr: bool = True
+    use_claude: bool = True
+    preview: bool = False
+
+
+@router.post("/editor/estimate-cost")
+def estimate_cost_endpoint(
+    payload: CostEstimateRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    dur = float(payload.duration_sec)
+    if payload.video_path and payload.video_path.strip():
+        try:
+            resolved = ctx.workspace_service.resolve_video_path(payload.video_path, current_user)
+            meta = ctx.studio_service.video_analyzer.probe_metadata(resolved)
+            if meta.duration_sec > 0:
+                dur = meta.duration_sec
+        except Exception:
+            pass
+    return estimate_video_processing_cost(
+        dur,
+        target_aspect_ratio=payload.target_aspect_ratio,
+        enable_asr=payload.enable_asr,
+        use_claude=payload.use_claude,
+        preview=payload.preview,
+    )

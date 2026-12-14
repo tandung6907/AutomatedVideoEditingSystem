@@ -1,8 +1,10 @@
 """FastAPI application factory assembling services, routers, security headers, and DB."""
+# ruff: noqa: E402
 
 from __future__ import annotations
 
 import sys
+import uuid
 from pathlib import Path
 
 # Ensure project root is importable regardless of launch CWD
@@ -20,9 +22,13 @@ from config.settings import get_settings
 from core.auth import ensure_default_admin
 from core.database import DatabaseManager
 from core.editing_planner import EditingPlanner
+from core.email_service import EmailService
 from core.export_manager import ExportManager
+from core.logging_config import configure_logging, init_sentry
 from core.quality_control import QualityControlEngine
+from core.quota import QuotaExceededError, QuotaManager
 from core.rate_limiter import RateLimiter
+from core.storage import StorageService
 from core.style_learner import StyleLearner
 from core.video_analyzer import VideoAnalyzer
 from core.video_editor import VideoEditor
@@ -52,12 +58,18 @@ from services import (
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application with multi-user isolation & security."""
     settings = get_settings()
+    configure_logging(settings.log_level, settings.log_format)
+    init_sentry(settings.sentry_dsn)
+
     db = DatabaseManager(settings.resolved_database_url)
     db.init_db()
     ensure_default_admin(db, settings)
 
     claude_client = ClaudeClient(settings=settings)
     export_manager = ExportManager(settings=settings)
+    email_service = EmailService(settings=settings)
+    quota_manager = QuotaManager(db=db, settings=settings)
+    storage_service = StorageService(settings=settings)
     memory_store = MemoryStore(memory_dir=settings.memory_dir, assets_dir=settings.assets_dir)
     rate_limiter = RateLimiter()
     video_analyzer = VideoAnalyzer(settings=settings)
@@ -66,12 +78,14 @@ def create_app() -> FastAPI:
     video_editor = VideoEditor(settings=settings)
     quality_control = QualityControlEngine(settings=settings, analyzer=video_analyzer)
 
-    auth_service = AuthService(db=db, settings=settings)
+    auth_service = AuthService(db=db, settings=settings, email_service=email_service)
     workspace_service = WorkspaceService(
         settings=settings,
         db=db,
         export_manager=export_manager,
         claude_client=claude_client,
+        storage_service=storage_service,
+        video_analyzer=video_analyzer,
     )
     video_history_service = VideoHistoryService(db=db)
     profile_service = ProfileService(
@@ -105,12 +119,14 @@ def create_app() -> FastAPI:
         editing_planner=editing_planner,
         video_editor=video_editor,
         quality_control=quality_control,
+        quota_manager=quota_manager,
+        email_service=email_service,
     )
 
     app = FastAPI(
-        title="AI Video Editing Automation API",
-        version="2.2.0",
-        description="Multi-user Modular FastAPI Backend cho VideoAI Studio.",
+        title="Framemint — AI Video Editing Automation API",
+        version="2.3.0",
+        description="Multi-user Production FastAPI Backend cho Framemint.",
     )
     app.state.db = db
     app.state.ctx = AppContext(
@@ -127,15 +143,23 @@ def create_app() -> FastAPI:
         memory_service=memory_service,
         studio_service=studio_service,
         job_service=job_service,
+        email_service=email_service,
+        quota_manager=quota_manager,
+        storage_service=storage_service,
     )
 
     @app.exception_handler(ServiceError)
     def handle_service_error(_request: Request, exc: ServiceError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
+    @app.exception_handler(QuotaExceededError)
+    def handle_quota_error(_request: Request, exc: QuotaExceededError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
         response = await call_next(request)
+        response.headers.setdefault("X-Request-ID", uuid.uuid4().hex[:12])
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -144,9 +168,11 @@ def create_app() -> FastAPI:
             response.headers["Cache-Control"] = "no-cache, must-revalidate"
         return response
 
+    raw_origins = [o.strip() for o in (settings.cors_origins or "*").split(",") if o.strip()]
+    allow_origins = raw_origins or ["*"]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allow_origins,
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],

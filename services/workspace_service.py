@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import os
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from sqlalchemy import delete
 
 from claude_integration.claude_client import ClaudeClient
 from config.settings import Settings
@@ -13,7 +16,10 @@ from core.database import DatabaseManager
 from core.export_manager import ExportManager, ExportManagerError
 from core.folder_dialog import FolderDialogError, open_native_folder_dialog
 from core.media_tools import get_ai_engine_capabilities, get_media_tools_status
-from models import UserModel
+from core.media_validator import validate_video_duration_limit, validate_video_magic_bytes
+from core.storage import StorageService
+from core.video_analyzer import VideoAnalyzer
+from models import EditingVideoModel, ExportedVideoModel, UserModel, UserUsageLogModel
 from schemas.export import ExportConfigRequest, ExportConfigResponse, ExportTestResponse
 from services.exceptions import ServiceError
 
@@ -29,11 +35,15 @@ class WorkspaceService:
         db: DatabaseManager,
         export_manager: ExportManager,
         claude_client: ClaudeClient,
+        storage_service: StorageService | None = None,
+        video_analyzer: VideoAnalyzer | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
         self.export_manager = export_manager
         self.claude_client = claude_client
+        self.storage_service = storage_service or StorageService(settings=settings)
+        self.video_analyzer = video_analyzer or VideoAnalyzer(settings=settings)
 
     def user_input_dir(self, current_user: UserModel) -> Path:
         return self.settings.input_dir / f"user_{current_user.id}"
@@ -171,17 +181,88 @@ class WorkspaceService:
                 f"Dung lượng video vượt quá giới hạn {self.settings.max_upload_size_mb} MB.",
             )
 
+        magic_ok, magic_reason = validate_video_magic_bytes(content[:64], suffix)
+        if not magic_ok:
+            raise ServiceError(400, magic_reason)
+
         u_in = self.user_input_dir(current_user)
         u_in.mkdir(parents=True, exist_ok=True)
         target = self.export_manager.resolve_unique_filepath(u_in, original_name)
         tmp_path = target.with_name(f".{target.name}.tmp")
         try:
             tmp_path.write_bytes(content)
+            try:
+                validate_video_duration_limit(
+                    tmp_path,
+                    self.settings.max_video_duration_sec,
+                    analyzer=self.video_analyzer,
+                )
+            except ValueError as exc:
+                raise ServiceError(400, str(exc)) from exc
             os.replace(tmp_path, target)
         finally:
             if tmp_path.exists():
                 tmp_path.unlink(missing_ok=True)
 
+        return self._finalize_uploaded_record(target, current_user)
+
+    async def save_uploaded_video_stream(
+        self, filename: str, upload_file: Any, current_user: UserModel
+    ) -> dict[str, Any]:
+        """Stream-upload a video in 1MB chunks to disk, enforcing size, magic bytes & duration."""
+        original_name = Path(filename or "upload.mp4").name
+        suffix = Path(original_name).suffix.lower() or ".mp4"
+        if suffix not in ALLOWED_VIDEO_EXTENSIONS:
+            raise ServiceError(400, f"Định dạng video không hỗ trợ: {suffix}")
+
+        max_bytes = max(1, int(self.settings.max_upload_size_mb)) * 1024 * 1024
+        u_in = self.user_input_dir(current_user)
+        u_in.mkdir(parents=True, exist_ok=True)
+        target = self.export_manager.resolve_unique_filepath(u_in, original_name)
+        tmp_path = target.with_name(f".{target.name}.tmp")
+
+        total_bytes = 0
+        header_buf = bytearray()
+        try:
+            with tmp_path.open("wb") as fh:
+                while True:
+                    chunk = await upload_file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total_bytes += len(chunk)
+                    if total_bytes > max_bytes:
+                        raise ServiceError(
+                            413,
+                            f"Dung lượng video vượt quá giới hạn {self.settings.max_upload_size_mb} MB.",
+                        )
+                    if len(header_buf) < 64:
+                        header_buf.extend(chunk[: 64 - len(header_buf)])
+                    fh.write(chunk)
+
+            if total_bytes == 0:
+                raise ServiceError(400, "File upload rỗng.")
+
+            magic_ok, magic_reason = validate_video_magic_bytes(bytes(header_buf), suffix)
+            if not magic_ok:
+                raise ServiceError(400, magic_reason)
+
+            try:
+                validate_video_duration_limit(
+                    tmp_path,
+                    self.settings.max_video_duration_sec,
+                    analyzer=self.video_analyzer,
+                )
+            except ValueError as exc:
+                raise ServiceError(400, str(exc)) from exc
+
+            os.replace(tmp_path, target)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+
+        return self._finalize_uploaded_record(target, current_user)
+
+    def _finalize_uploaded_record(self, target: Path, current_user: UserModel) -> dict[str, Any]:
         size_bytes = target.stat().st_size
         rel_path = f"input/user_{current_user.id}/{target.name}"
         with self.db.session_scope() as session:
@@ -200,6 +281,84 @@ class WorkspaceService:
             "relative_path": rel_path,
             "size_bytes": size_bytes,
         }
+
+    def delete_user_file(self, raw_path: str, current_user: UserModel) -> dict[str, Any]:
+        """Delete a file strictly inside current_user's input or output directory."""
+        resolved = self.resolve_video_path(raw_path, current_user)
+        u_in = self.user_input_dir(current_user).resolve()
+        u_out = self.user_output_dir(current_user).resolve()
+        if not (resolved.is_relative_to(u_in) or resolved.is_relative_to(u_out)):
+            raise ServiceError(403, "Bạn chỉ có thể xóa file trong thư mục cá nhân của mình.")
+
+        name = resolved.name
+        resolved.unlink(missing_ok=True)
+        for companion in (
+            resolved.with_name(f"{resolved.stem}.qc_report.json"),
+            resolved.with_suffix(".ass"),
+        ):
+            if companion.is_file():
+                companion.unlink(missing_ok=True)
+
+        with self.db.session_scope() as session:
+            self.db.log_activity(
+                session,
+                current_user.id,
+                current_user.username,
+                "video_delete",
+                f"Xóa file cá nhân '{name}'.",
+            )
+        return {"status": "deleted", "filename": name}
+
+    def delete_user_account_data(self, current_user: UserModel) -> dict[str, Any]:
+        """Wipe all personal media, profiles, memory, and video history for `current_user`."""
+        removed_dirs: list[str] = []
+        for d in (
+            self.user_input_dir(current_user),
+            self.user_output_dir(current_user),
+            self.user_memory_dir(current_user),
+            self.user_profiles_dir(current_user),
+        ):
+            if d.exists():
+                shutil.rmtree(d, ignore_errors=True)
+                removed_dirs.append(str(d))
+
+        with self.db.session_scope() as session:
+            session.execute(
+                delete(EditingVideoModel).where(EditingVideoModel.user_id == current_user.id)
+            )
+            session.execute(
+                delete(ExportedVideoModel).where(ExportedVideoModel.user_id == current_user.id)
+            )
+            session.execute(
+                delete(UserUsageLogModel).where(UserUsageLogModel.user_id == current_user.id)
+            )
+            self.db.log_activity(
+                session,
+                current_user.id,
+                current_user.username,
+                "account_data_wipe",
+                "Người dùng đã xóa toàn bộ video và dữ liệu cá nhân.",
+            )
+        return {"status": "wiped", "cleared_directories": len(removed_dirs)}
+
+    def presign_upload(
+        self, filename: str, content_type: str, current_user: UserModel
+    ) -> dict[str, Any]:
+        safe_name = Path(filename or "upload.mp4").name
+        suffix = Path(safe_name).suffix.lower() or ".mp4"
+        if suffix not in ALLOWED_VIDEO_EXTENSIONS:
+            raise ServiceError(400, f"Định dạng video không hỗ trợ: {suffix}")
+        object_key = f"users/user_{current_user.id}/input/{safe_name}"
+        return self.storage_service.generate_presigned_upload_url(
+            object_key, content_type=content_type or "video/mp4"
+        )
+
+    def presign_download(self, object_key: str, current_user: UserModel) -> dict[str, Any]:
+        cleaned = object_key.strip().lstrip("/")
+        prefix = f"users/user_{current_user.id}/"
+        if cleaned.startswith("users/") and not cleaned.startswith(prefix) and current_user.role != "admin":
+            raise ServiceError(403, "Không có quyền tải file của người dùng khác.")
+        return self.storage_service.generate_presigned_download_url(cleaned)
 
     def get_workspace_files(self, current_user: UserModel) -> dict[str, Any]:
         export_dir, _ = self.export_manager.get_export_dir_info()

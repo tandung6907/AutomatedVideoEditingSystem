@@ -128,7 +128,7 @@ def test_web_e2e_days_1_to_5_pipeline_and_rbac(tmp_path: Path, monkeypatch) -> N
 
         # 1. Verify CapCut/Canva minimalist UI elements & removal of old FE-BE diagnostic clutter
         html = client.get("/").text
-        assert "VideoAI Studio" in html
+        assert "Framemint" in html
         assert "studio-video-player" in html
         assert "timeline-track-segments" in html
         assert "btn-studio-analyze" in html

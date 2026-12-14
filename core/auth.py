@@ -135,6 +135,8 @@ def user_to_public_dict(user: UserModel) -> dict[str, Any]:
         "full_name": user.full_name,
         "role": user.role,
         "is_active": user.is_active,
+        "email_verified": bool(getattr(user, "email_verified", True)),
+        "terms_accepted": bool(getattr(user, "terms_accepted", True)),
         "permissions": get_role_permissions(user.role),
         "created_at": ensure_utc(user.created_at),
         "last_login_at": ensure_utc(user.last_login_at),
