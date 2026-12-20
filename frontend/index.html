@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Framemint — AI Video Editing Automation</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261214c" onerror="this.onerror=null;this.href='./styles.css';" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261216b" onerror="this.onerror=null;this.href='./styles.css';" />
   <!--__PY_BOOTSTRAP__-->
 </head>
 <body>
@@ -505,6 +505,7 @@
             <button id="btn-view-source" class="source-btn active" type="button">Video gốc</button>
             <button id="btn-view-rendered" class="source-btn" type="button" disabled>Bản dựng AI</button>
           </div>
+          <button id="btn-stage-delete-video" class="btn btn-danger-outline btn-xs stage-delete-btn hidden" type="button" title="Xóa video đang hiển thị">🗑 Xóa video</button>
           <span class="stage-tag desktop-only-pill" id="stage-active-style">Phong cách: sample_viral_tiktok</span>
         </div>
 
@@ -528,6 +529,65 @@
 
       <!-- Right AI Assistant & Inspector Panel -->
       <aside id="studio-inspector" class="studio-inspector">
+        <div class="inspector-card ai-local-card">
+          <div class="assistant-head-row">
+            <div class="assistant-head">
+              <span class="sparkle-ico">✦</span>
+              <strong>Trợ lý AI Dựng Video</strong>
+            </div>
+            <button id="btn-refresh-ai-status" class="btn btn-ghost btn-xs" type="button" title="Kiểm tra trạng thái AI">Làm mới</button>
+          </div>
+          <div id="claude-cli-status-badge" class="status-pill status-pill-ok">● Sẵn sàng tự động render</div>
+          <p class="assistant-sub">Nhập ý tưởng để AI tự tạo video mới (không cần upload trước), hoặc nhập lệnh để chỉnh sửa video đang chọn.</p>
+
+          <textarea id="ai-prompt-input" class="ai-prompt-textarea" rows="3" placeholder="vd: Tạo video TikTok 12 giây về 3 mẹo học lập trình nhanh hơn — hoặc lệnh chỉnh sửa video đang mở"></textarea>
+
+          <div class="prompt-chips">
+            <button class="prompt-chip" type="button" data-ai-prompt="Tạo video TikTok 12 giây về 3 mẹo làm việc hiệu quả hơn mỗi ngày">✦ Tạo video 3 mẹo hiệu quả</button>
+            <button class="prompt-chip" type="button" data-ai-prompt="Tạo video giới thiệu quán cà phê hiện đại, tông màu ấm, 12 giây, 9:16">✦ Tạo video giới thiệu sản phẩm</button>
+            <button class="prompt-chip" type="button" data-ai-prompt="Dựng tự động phong cách TikTok viral 9:16">✦ Dựng tự động TikTok</button>
+            <button class="prompt-chip" type="button" data-ai-prompt="Cắt bỏ các đoạn im lặng trong video">Cắt đoạn im lặng</button>
+            <button class="prompt-chip" type="button" data-ai-prompt="Đổi khung hình sang dọc 9:16 để đăng TikTok/Shorts">Chuyển 9:16</button>
+            <button class="prompt-chip" type="button" data-ai-prompt="Tăng tốc độ video lên 1.25x">Tăng tốc 1.25x</button>
+            <button class="prompt-chip" type="button" data-ai-prompt="Chép lời tiếng Việt và gắn phụ đề vào video">Tạo &amp; gắn phụ đề Việt</button>
+            <button class="prompt-chip" type="button" data-ai-prompt="Nén giảm dung lượng video (crf 28)">Nén giảm dung lượng</button>
+          </div>
+
+          <div class="inline-2">
+            <button id="btn-ai-prompt-run" class="btn btn-primary btn-sm" type="button">✦ Gửi lệnh &amp; Tự render</button>
+            <button id="btn-ai-prompt-plan" class="btn btn-outline btn-sm" type="button">Xem kế hoạch</button>
+          </div>
+          <div id="ai-prompt-result" class="ai-result-box hidden"></div>
+        </div>
+
+        <details class="inspector-card json-collapse" id="quick-edit-card">
+          <summary>Edit Nhanh (14 lệnh <code>video-edit</code>)</summary>
+          <div class="stack-sm" style="margin-top:10px;">
+            <p class="muted-sm" style="margin:0;">Chạy trực tiếp bộ công cụ FFmpeg <code>core/quick_editor.py</code> không cần AI.</p>
+            <label class="field-sm">
+              <span>Thao tác</span>
+              <select id="quick-op-select" aria-label="Chọn thao tác Edit nhanh">
+                <option value="info">info — Xem thông số video</option>
+                <option value="cut">cut — Cắt đoạn theo giây</option>
+                <option value="speed">speed — Đổi tốc độ phát</option>
+                <option value="resize">resize — Đổi khung hình (9:16, 16:9...)</option>
+                <option value="text">text — Chèn chữ lên video</option>
+                <option value="remove-silence">remove-silence — Cắt đoạn im lặng</option>
+                <option value="music">music — Thêm nhạc nền</option>
+                <option value="compress">compress — Nén giảm dung lượng</option>
+                <option value="audio">audio — Tách file âm thanh (.mp3)</option>
+                <option value="frames">frames — Trích khung hình (.jpg)</option>
+                <option value="transcribe">transcribe — Chép lời ra .srt</option>
+                <option value="watermark">watermark — Chèn logo/ảnh</option>
+                <option value="subtitles">subtitles — Gắn cứng phụ đề .srt</option>
+              </select>
+            </label>
+            <div id="quick-op-fields" class="stack-sm"></div>
+            <button id="btn-run-quick-edit" class="btn btn-primary btn-sm btn-full" type="button">Thực thi ngay</button>
+            <div id="quick-edit-result" class="ai-result-box hidden"></div>
+          </div>
+        </details>
+
         <div class="inspector-card ai-assistant-card">
           <div class="assistant-head">
             <span class="sparkle-ico">✦</span>
@@ -709,9 +769,84 @@
     </nav>
   </div>
 
+  <!-- Reusable App Confirm / Alert Popup Modal -->
+  <div id="app-dialog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <div class="modal-title-row">
+          <span id="app-dialog-icon" class="dialog-badge info" aria-hidden="true">ℹ</span>
+          <h2 id="app-dialog-title">Thông báo</h2>
+        </div>
+        <button id="btn-app-dialog-close" class="icon-btn" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="app-dialog-message" class="dialog-message"></p>
+        <div id="app-dialog-detail" class="dialog-detail hidden"></div>
+      </div>
+      <div class="modal-foot dialog-foot">
+        <button id="btn-app-dialog-cancel" class="btn btn-outline btn-sm" type="button">Hủy</button>
+        <button id="btn-app-dialog-confirm" class="btn btn-primary btn-sm" type="button">Xác nhận</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Destination Picker Modal -->
+  <div id="export-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="export-modal-title">Xuất &amp; Chọn nơi lưu video</h2>
+        <button id="btn-close-export-modal" class="icon-btn" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body stack-sm">
+        <label class="field-sm">
+          <span>Tên file xuất ra</span>
+          <input id="export-modal-filename" type="text" placeholder="video_da_dung.mp4" />
+        </label>
+
+        <div id="export-source-group" class="export-option-box">
+          <div class="export-box-title">Nguồn video xuất</div>
+          <label class="radio-row">
+            <input type="radio" name="export-source-mode" value="existing" id="rad-export-existing" />
+            <span>Lưu bản dựng AI hiện tại (nhanh, không render lại)</span>
+          </label>
+          <label class="radio-row">
+            <input type="radio" name="export-source-mode" value="render" id="rad-export-render" checked />
+            <span>Dựng / Render mới rồi lưu</span>
+          </label>
+        </div>
+
+        <div class="export-option-box stack-sm">
+          <div class="export-box-title">Địa chỉ lưu video trên máy bạn</div>
+          <div id="export-modal-browser-wrap" class="stack-sm">
+            <div class="export-dir-row">
+              <span class="chip" id="export-modal-folder-badge">Hỏi nơi lưu khi bấm Xuất &amp; Lưu</span>
+              <button id="btn-export-modal-pick-folder" class="btn btn-outline btn-xs" type="button">📂 Chọn thư mục...</button>
+            </div>
+            <p class="muted-sm">Trên Chrome/Edge, bạn có thể chọn sẵn thư mục trên máy hoặc chọn vị trí lưu file ngay khi bấm Lưu.</p>
+          </div>
+
+          <div id="export-modal-server-wrap" class="stack-sm hidden">
+            <label class="check-row">
+              <input id="chk-export-use-server-dir" type="checkbox" />
+              <span>Lưu trực tiếp vào thư mục trên máy chủ (Local PC)</span>
+            </label>
+            <div class="export-dir-row">
+              <input id="export-modal-server-dir" type="text" placeholder="D:\Videos\Framemint" />
+              <button id="btn-export-modal-browse-server" class="btn btn-outline btn-xs" type="button">📂 Duyệt...</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot dialog-foot">
+        <button id="btn-cancel-export-modal" class="btn btn-outline btn-sm" type="button">Hủy</button>
+        <button id="btn-export-modal-confirm" class="btn btn-primary btn-sm" type="button">💾 Xuất &amp; Lưu video</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=20261214c" onerror="this.onerror=null;const s=document.createElement('script');s.src='./app.js';document.body.appendChild(s);"></script>
+  <script src="/static/app.js?v=20261216b" onerror="this.onerror=null;const s=document.createElement('script');s.src='./app.js';document.body.appendChild(s);"></script>
 </body>
 </html>

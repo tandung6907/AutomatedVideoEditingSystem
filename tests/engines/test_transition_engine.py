@@ -1,4 +1,4 @@
-"""Tests for TransitionEngine: xfade/acrossfade sync, slow-speech anti-spam, and real FFmpeg render."""
+"""Tests for TransitionEngine: xfade/audio-crossfade sync, slow-speech anti-spam, and real FFmpeg render."""
 
 from __future__ import annotations
 
@@ -45,9 +45,12 @@ def test_transition_chain_xfade_and_acrossfade_render(tmp_path: Path) -> None:
     assert chain.overlaps_sec == [0.2]
     assert abs(chain.total_duration_sec - 2.2) < 0.02
     assert any("xfade=transition=slideleft" in p for p in chain.filter_parts)
-    assert any("acrossfade=" in p for p in chain.filter_parts)
+    # Audio crossfade is built from afade + adelay + amix (robust on FFmpeg 6.x/7.x)
+    assert any("afade=t=out" in p for p in chain.filter_parts)
+    assert any("adelay=1000:all=1" in p for p in chain.filter_parts)
+    assert any("amix=inputs=2:duration=longest" in p for p in chain.filter_parts)
 
-    # Render real FFmpeg output with xfade + acrossfade
+    # Render real FFmpeg output with xfade + audio crossfade
     clip = tmp_path / "clip.mp4"
     proc_gen = subprocess.run(
         [

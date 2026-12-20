@@ -20,7 +20,7 @@ _XFADE_MAP: dict[str, str] = {
 
 @dataclass
 class TransitionFilterResult:
-    """Result of chaining video/audio segment transitions via concat or xfade/acrossfade."""
+    """Result of chaining video/audio segment transitions via concat or xfade + audio crossfade."""
 
     filter_parts: list[str] = field(default_factory=list)
     video_output_label: str = "[outv_trans]"
@@ -97,7 +97,7 @@ class TransitionEngine:
         video_out_label: str = "[v_trans]",
         audio_out_label: str = "[a_trans]",
     ) -> TransitionFilterResult:
-        """Chain N normalized segment streams using concat (hard cuts) or synchronized xfade + acrossfade."""
+        """Chain N normalized segment streams using concat (hard cuts) or synchronized xfade + audio crossfade (afade/adelay/amix)."""
         n_segs = len(video_labels)
         if n_segs == 0:
             raise ValueError("Cannot build transition chain for zero segments.")
@@ -145,7 +145,7 @@ class TransitionEngine:
                 total_duration_sec=round(sum(max(0.1, d) for d in durations_sec), 3),
             )
 
-        # Pairwise chaining so mixed hard_cut + xfade + acrossfade stay frame-accurate
+        # Pairwise chaining so mixed hard_cut + xfade + audio crossfade stay frame-accurate
         parts = []
         overlaps: list[float] = []
         cur_v = video_labels[0]
@@ -173,8 +173,19 @@ class TransitionEngine:
                     f"{cur_v}{next_v}xfade=transition={xfade_name}:duration={overlap:.3f}:offset={offset:.3f}{out_v}"
                 )
                 if has_audio and cur_a and next_a and out_a:
+                    # Equal-length audio crossfade built from afade + adelay + amix instead of
+                    # `acrossfade`: on FFmpeg 6.x `acrossfade` emits an empty stream when both
+                    # segments are trimmed from the same input out of chronological order
+                    # (the normal case for a Hook pulled from later in the video).
+                    delay_ms = max(0, int(round(offset * 1000.0)))
+                    a_prev, a_next = f"[axf_{idx}a]", f"[axf_{idx}b]"
+                    parts.append(f"{cur_a}afade=t=out:st={offset:.3f}:d={overlap:.3f}:curve=tri{a_prev}")
                     parts.append(
-                        f"{cur_a}{next_a}acrossfade=d={overlap:.3f}:c1=tri:c2=tri{out_a}"
+                        f"{next_a}afade=t=in:st=0:d={overlap:.3f}:curve=tri,"
+                        f"adelay={delay_ms}:all=1{a_next}"
+                    )
+                    parts.append(
+                        f"{a_prev}{a_next}amix=inputs=2:duration=longest:dropout_transition=0:normalize=0{out_a}"
                     )
                 cum_dur = max(0.1, cum_dur + next_dur - overlap)
                 overlaps.append(round(overlap, 3))

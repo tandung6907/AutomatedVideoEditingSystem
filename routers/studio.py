@@ -146,3 +146,61 @@ def estimate_cost_endpoint(
         use_claude=payload.use_claude,
         preview=payload.preview,
     )
+
+
+class QuickEditRequest(BaseModel):
+    operation: str = Field(min_length=1, max_length=40)
+    video_path: str = Field(default="", max_length=500)
+    input_paths: list[str] = Field(default_factory=list)
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class AIEditRequest(BaseModel):
+    video_path: str = Field(default="", max_length=500)
+    prompt: str = Field(min_length=2, max_length=2000)
+    target_aspect_ratio: str = Field(default="9:16", max_length=16)
+    profile_name: str = Field(default="sample_viral_tiktok", max_length=80)
+    preview: bool = False
+    auto_export: bool = False
+    dry_run: bool = False
+
+
+@router.get("/studio/ai-status")
+def get_studio_ai_status(
+    ctx: AppContext = Depends(get_ctx),
+    _current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.studio_service.get_ai_status()
+
+
+@router.post("/studio/quick-edit")
+def run_studio_quick_edit(
+    payload: QuickEditRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.studio_service.run_quick_edit(
+        operation=payload.operation,
+        video_path=payload.video_path,
+        input_paths=payload.input_paths,
+        params=payload.params,
+        current_user=current_user,
+    )
+
+
+@router.post("/studio/ai-edit")
+def run_studio_ai_edit(
+    payload: AIEditRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.studio_service.run_ai_prompt_edit(
+        video_path=payload.video_path,
+        prompt=payload.prompt,
+        target_aspect_ratio=payload.target_aspect_ratio,
+        profile_name=payload.profile_name,
+        preview=payload.preview,
+        auto_export=payload.auto_export,
+        dry_run=payload.dry_run,
+        current_user=current_user,
+    )

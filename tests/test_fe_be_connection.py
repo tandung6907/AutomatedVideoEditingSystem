@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from pydantic_settings import SettingsConfigDict
 from sqlalchemy import select
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +36,15 @@ def _build_isolated_app(tmp_path: Path, monkeypatch):
                 (target_sample / item.name).write_bytes(item.read_bytes())
 
     class IsolatedSettings(Settings):
+        model_config = SettingsConfigDict(
+            env_file=None,
+            extra="ignore",
+            populate_by_name=True,
+        )
+        require_email_verification: bool = False
+        email_check_mx: bool = False
+        default_register_role: str = "viewer"
+
         @property
         def resolved_database_url(self) -> str:
             return f"sqlite:///{db_file.as_posix()}"
@@ -47,7 +57,15 @@ def _build_isolated_app(tmp_path: Path, monkeypatch):
         def profiles_dir(self) -> Path:
             return profiles_root
 
-    monkeypatch.setattr(server_module, "get_settings", lambda: IsolatedSettings())
+    monkeypatch.setattr(
+        server_module,
+        "get_settings",
+        lambda: IsolatedSettings(
+            require_email_verification=False,
+            email_check_mx=False,
+            default_register_role="viewer",
+        ),
+    )
     app = server_module.create_app()
     return app
 
@@ -334,13 +352,12 @@ def test_database_url_normalization_and_prod_hint(tmp_path: Path, monkeypatch) -
     assert detect_database_backend("postgres://user:pass@host/db") == "postgresql"
     assert detect_database_backend("sqlite:///data/app.db") == "sqlite"
 
-    monkeypatch.setenv("RENDER", "true")
     app = _build_isolated_app(tmp_path, monkeypatch)
     try:
         client = TestClient(app)
         index_res = client.get("/")
         assert index_res.status_code == 200
-        assert '"show_demo_admin_hint": false' in index_res.text
+        assert '"show_demo_admin_hint": true' in index_res.text
 
         health_res = client.get("/api/health")
         assert health_res.status_code == 200

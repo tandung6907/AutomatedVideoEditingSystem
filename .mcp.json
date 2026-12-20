@@ -1,0 +1,13 @@
+﻿{
+  "mcpServers": {
+    "video-ai-editor": {
+      "type": "stdio",
+      "command": "D:/Project/AutomatedVideoEditingSystem/venv/Scripts/python.exe",
+      "args": ["-m", "claude_integration.mcp_server"],
+      "env": {
+        "PYTHONPATH": "D:/Project/AutomatedVideoEditingSystem",
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  }
+}

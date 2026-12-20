@@ -133,3 +133,39 @@ def test_mcp_server_registers_all_tools_and_executes_flow(tmp_path: Path) -> Non
     # Graceful error dict when profile does not exist
     err_res = toolbox.get_editing_profile("nonexistent_profile_xyz")
     assert err_res["status"] == "error"
+
+    # Exercise Hybrid Quick-Edit MCP tools (video-edit skill integration)
+    qinfo = toolbox.quick_video_info(str(demo_vid))
+    assert qinfo["status"] == "ok"
+    assert qinfo["video"]["width"] == 320
+
+    qcut = toolbox.quick_edit_video(
+        "cut",
+        input_path=str(demo_vid),
+        params={"start": 0.2, "end": 1.4},
+    )
+    assert qcut["status"] == "ok"
+    assert Path(qcut["output_path"]).is_file()
+
+    qresize = toolbox.quick_edit_video(
+        "resize",
+        input_path=qcut["output_path"],
+        params={"preset": "9:16", "mode": "crop"},
+    )
+    assert qresize["status"] == "ok"
+    assert qresize["width"] == 1080 and qresize["height"] == 1920
+
+    qtext = toolbox.quick_edit_video(
+        "text",
+        input_path=qresize["output_path"],
+        params={"text": "Xin chào Claude Pro", "position": "bottom", "size": 36},
+    )
+    assert qtext["status"] == "ok"
+    assert Path(qtext["output_path"]).is_file()
+
+    qframes = toolbox.quick_extract_frames(qtext["output_path"], fps=1.0)
+    assert qframes["status"] == "ok"
+    assert qframes["frame_count"] >= 1
+
+    qerr = toolbox.quick_edit_video("unknown_op", input_path=str(demo_vid))
+    assert qerr["status"] == "error"

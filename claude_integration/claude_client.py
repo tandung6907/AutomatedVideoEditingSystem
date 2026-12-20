@@ -100,9 +100,8 @@ class ClaudeClient:
         system_prompt: str,
         user_prompt: str,
         *,
-        max_tokens: int = 4096,
+        max_tokens: int = 16000,
         max_retries: int = 3,
-        temperature: float = 0.2,
     ) -> dict[str, Any]:
         """Send a structured planning/learning request to Claude API with exponential backoff."""
         if not self.is_configured():
@@ -118,8 +117,10 @@ class ClaudeClient:
             try:
                 response = client.messages.create(
                     model=self.settings.claude_model,
+                    # No temperature/top_p/top_k: current Claude models (Sonnet 5.x, Haiku 5.5,
+                    # Opus 5.x) reject sampling parameters with HTTP 400. max_tokens leaves room
+                    # for adaptive thinking before the JSON answer.
                     max_tokens=max_tokens,
-                    temperature=temperature,
                     system=system_prompt,
                     messages=[{"role": "user", "content": user_prompt}],
                 )

@@ -24,6 +24,16 @@ from schemas.export import ExportConfigRequest, ExportConfigResponse, ExportTest
 from services.exceptions import ServiceError
 
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
+ALLOWED_STREAMABLE_EXTENSIONS = ALLOWED_VIDEO_EXTENSIONS | {
+    ".mp3",
+    ".wav",
+    ".aac",
+    ".m4a",
+    ".srt",
+    ".jpg",
+    ".jpeg",
+    ".png",
+}
 
 
 class WorkspaceService:
@@ -157,11 +167,47 @@ class WorkspaceService:
         raise ServiceError(404, f"Không tìm thấy file video: {cleaned}")
 
     def resolve_streamable_media(self, raw_path: str, current_user: UserModel) -> Path:
-        """Resolve a video file inside current_user's allowed media folders."""
+        """Resolve a media/output file inside current_user's allowed media folders."""
         resolved = self.resolve_video_path(raw_path, current_user)
-        if resolved.suffix.lower() not in ALLOWED_VIDEO_EXTENSIONS:
+        if resolved.suffix.lower() not in ALLOWED_STREAMABLE_EXTENSIONS:
             raise ServiceError(403, f"Định dạng file không được phép stream: {resolved.suffix}")
         return resolved
+
+    def resolve_asset_or_user_file(self, raw_path: str, current_user: UserModel) -> Path:
+        """Resolve a supporting file (BGM, font, image, SRT) from assets/ or current_user's folders."""
+        cleaned = (raw_path or "").strip()
+        if not cleaned:
+            raise ServiceError(400, "Đường dẫn tài nguyên không được để trống.")
+
+        assets_root = self.settings.assets_dir.resolve()
+        candidate = Path(cleaned).expanduser()
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+            if not resolved.is_file():
+                raise ServiceError(404, f"Không tìm thấy file tài nguyên: {cleaned}")
+            if resolved.is_relative_to(assets_root) or self._is_path_allowed_for_user(
+                resolved, current_user
+            ):
+                return resolved
+            raise ServiceError(403, "Không được phép truy cập đường dẫn ngoài thư mục hợp lệ.")
+
+        norm = cleaned.replace("\\", "/").lstrip("./")
+        asset_candidates = [
+            assets_root / norm,
+            assets_root / "bgm" / norm,
+            assets_root / "fonts" / norm,
+            assets_root / "sfx" / norm,
+            assets_root / "broll" / norm,
+        ]
+        if norm.startswith("assets/"):
+            asset_candidates.insert(0, assets_root / norm[len("assets/") :])
+
+        for item in asset_candidates:
+            resolved = item.resolve()
+            if resolved.is_file() and resolved.is_relative_to(assets_root):
+                return resolved
+
+        return self.resolve_video_path(cleaned, current_user)
 
     def save_uploaded_video(
         self, filename: str, content: bytes, current_user: UserModel
@@ -283,11 +329,21 @@ class WorkspaceService:
         }
 
     def delete_user_file(self, raw_path: str, current_user: UserModel) -> dict[str, Any]:
-        """Delete a file strictly inside current_user's input or output directory."""
+        """Delete a file strictly inside current_user's input, output, or (for admin) export directory."""
         resolved = self.resolve_video_path(raw_path, current_user)
         u_in = self.user_input_dir(current_user).resolve()
         u_out = self.user_output_dir(current_user).resolve()
-        if not (resolved.is_relative_to(u_in) or resolved.is_relative_to(u_out)):
+        in_own_workspace = resolved.is_relative_to(u_in) or resolved.is_relative_to(u_out)
+        in_admin_export = False
+        if not in_own_workspace and current_user.role == "admin":
+            export_dir, _ = self.export_manager.get_export_dir_info()
+            export_resolved = export_dir.resolve()
+            if resolved.is_relative_to(export_resolved):
+                rel_parts = resolved.relative_to(export_resolved).parts
+                if not (rel_parts and rel_parts[0].startswith("user_") and rel_parts[0] != f"user_{current_user.id}"):
+                    in_admin_export = True
+
+        if not (in_own_workspace or in_admin_export):
             raise ServiceError(403, "Bạn chỉ có thể xóa file trong thư mục cá nhân của mình.")
 
         name = resolved.name
@@ -492,3 +548,58 @@ class WorkspaceService:
             filename=saved_file.name,
             size_bytes=size_bytes,
         )
+
+    def save_video_to_local_dir(
+        self,
+        *,
+        video_path: str,
+        target_dir: str | None = None,
+        filename: str | None = None,
+        current_user: UserModel,
+    ) -> dict[str, Any]:
+        """Atomically copy an already-rendered video (and companion QC report) to a chosen local directory."""
+        resolved = self.resolve_video_path(video_path, current_user)
+        if target_dir and target_dir.strip():
+            try:
+                self.export_manager.set_export_dir(
+                    target_dir=target_dir.strip(),
+                    create_if_missing=True,
+                )
+            except ExportManagerError as exc:
+                raise ServiceError(400, str(exc)) from exc
+
+        desired_name = Path(filename.strip()).name if filename and filename.strip() else resolved.name
+        if not Path(desired_name).suffix:
+            desired_name += resolved.suffix or ".mp4"
+
+        try:
+            saved_file = self.export_manager.export_file_atomic(
+                resolved,
+                target_filename=desired_name,
+            )
+            qc_companion = resolved.with_name(f"{resolved.stem}.qc_report.json")
+            if qc_companion.is_file():
+                self.export_manager.export_file_atomic(
+                    qc_companion,
+                    target_filename=f"{saved_file.stem}.qc_report.json",
+                )
+        except ExportManagerError as exc:
+            raise ServiceError(400, str(exc)) from exc
+
+        size_bytes = saved_file.stat().st_size
+        with self.db.session_scope() as session:
+            self.db.log_activity(
+                session,
+                current_user.id,
+                current_user.username,
+                "video_export_local",
+                f"Lưu video '{saved_file.name}' vào thư mục '{saved_file.parent}'.",
+            )
+
+        return {
+            "status": "saved",
+            "saved_path": str(saved_file),
+            "export_dir": str(saved_file.parent),
+            "filename": saved_file.name,
+            "size_bytes": size_bytes,
+        }

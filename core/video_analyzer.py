@@ -86,6 +86,26 @@ def _require_dep(module_name: str, feature: str) -> Any:
         ) from exc
 
 
+def _cuda_available_for_whisper() -> bool:
+    """Detect a CUDA GPU for faster-whisper without requiring PyTorch (~2 GB).
+
+    faster-whisper runs on CTranslate2, which can report CUDA devices itself; torch is
+    only consulted if it happens to be installed.
+    """
+    try:
+        import ctranslate2  # bundled with faster-whisper
+
+        return int(ctranslate2.get_cuda_device_count()) > 0
+    except Exception:
+        pass
+    try:
+        import torch  # optional
+
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
 def _rgb_to_hex(rgb: tuple[int, int, int] | list[int] | np.ndarray) -> str:
     r = int(max(0, min(255, round(float(rgb[0])))))
     g = int(max(0, min(255, round(float(rgb[1])))))
@@ -794,12 +814,11 @@ class VideoAnalyzer:
 
         if enable_asr:
             try:
-                import torch
                 from faster_whisper import WhisperModel
 
                 device = self.settings.whisper_device.strip().lower()
                 if device == "auto":
-                    device = "cuda" if torch.cuda.is_available() else "cpu"
+                    device = "cuda" if _cuda_available_for_whisper() else "cpu"
                 compute_type = "float16" if device == "cuda" else "int8"
 
                 model = WhisperModel(

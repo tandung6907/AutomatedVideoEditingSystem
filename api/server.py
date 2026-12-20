@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 import uuid
 from pathlib import Path
@@ -55,11 +56,31 @@ from services import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+_INSECURE_DEFAULT_JWT_SECRETS = {"video-ai-editor-dev-jwt-secret-change-in-production-2026", "", "changeme"}
+
+
+def _warn_insecure_defaults(settings) -> None:
+    """Log loud warnings when the app runs with the public default JWT secret / admin password."""
+    if (settings.jwt_secret_key or "").strip() in _INSECURE_DEFAULT_JWT_SECRETS:
+        logger.warning(
+            "JWT_SECRET_KEY đang dùng giá trị mặc định công khai: ai cũng có thể giả mạo token đăng nhập. "
+            "Hãy đặt JWT_SECRET_KEY ngẫu nhiên (vd: python -c \"import secrets; print(secrets.token_urlsafe(48))\") "
+            "trước khi deploy."
+        )
+    if settings.default_admin_password == "Admin@123":
+        logger.warning(
+            "DEFAULT_ADMIN_PASSWORD đang là 'Admin@123'. Hãy đổi mật khẩu admin trước khi mở hệ thống ra Internet."
+        )
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application with multi-user isolation & security."""
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_format)
     init_sentry(settings.sentry_dsn)
+    _warn_insecure_defaults(settings)
 
     db = DatabaseManager(settings.resolved_database_url)
     db.init_db()

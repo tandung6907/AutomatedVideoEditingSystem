@@ -51,6 +51,26 @@ def test_local_export(
     return ctx.workspace_service.run_export_test(current_user)
 
 
+class SaveLocalExportRequest(BaseModel):
+    video_path: str = Field(min_length=1, max_length=500)
+    target_dir: str | None = Field(default=None, max_length=500)
+    filename: str | None = Field(default=None, max_length=255)
+
+
+@router.post("/export/save-local")
+def save_video_to_local_export(
+    payload: SaveLocalExportRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:config")),
+) -> dict[str, Any]:
+    return ctx.workspace_service.save_video_to_local_dir(
+        video_path=payload.video_path,
+        target_dir=payload.target_dir,
+        filename=payload.filename,
+        current_user=current_user,
+    )
+
+
 @router.get("/workspace/files")
 def get_workspace_files(
     ctx: AppContext = Depends(get_ctx),

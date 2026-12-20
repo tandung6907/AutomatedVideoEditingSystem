@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from config.settings import Settings, get_settings
 from core.auto_repair import AutoRepairRunner
@@ -26,6 +28,25 @@ logger = logging.getLogger(__name__)
 
 JOB_STAGES: tuple[JobStageName, ...] = ("analyze", "plan", "render", "qc", "export")
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
+
+_T = TypeVar("_T")
+
+
+def _retry_on_windows_lock(op: Callable[[], _T], attempts: int = 20, delay_sec: float = 0.05) -> _T:
+    """Retry a file operation that races with a concurrent reader/writer.
+
+    On Windows, `os.replace` onto a file another thread has open (and opening a file while it
+    is being replaced) raises PermissionError. The window is a few milliseconds, so a short
+    retry loop (~1s total) is enough. Other platforms never hit this and run `op` once.
+    """
+    for attempt in range(attempts):
+        try:
+            return op()
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(delay_sec)
+    raise AssertionError("unreachable")
 
 
 class JobManager:
@@ -65,16 +86,21 @@ class JobManager:
         updated = checkpoint.model_copy(update={"updated_at": datetime.now(timezone.utc)})
         dest = self._checkpoint_path(updated.job_id)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(f".{dest.name}.tmp")
+        # Unique temp name so two threads saving the same job never share a temp file.
+        tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:8]}.tmp")
         tmp.write_text(updated.model_dump_json(indent=2), encoding="utf-8")
-        os.replace(tmp, dest)
+        try:
+            _retry_on_windows_lock(lambda: os.replace(tmp, dest))
+        finally:
+            tmp.unlink(missing_ok=True)
         return dest
 
     def load_job(self, job_id: str) -> JobCheckpoint:
         path = self._checkpoint_path(job_id)
         if not path.is_file():
             raise FileNotFoundError(f"Không tìm thấy job checkpoint: {job_id}")
-        return JobCheckpoint.model_validate_json(path.read_text(encoding="utf-8"))
+        raw = _retry_on_windows_lock(lambda: path.read_text(encoding="utf-8"))
+        return JobCheckpoint.model_validate_json(raw)
 
     def list_jobs(self, limit: int = 50) -> list[JobCheckpoint]:
         if not self.jobs_dir.is_dir():
@@ -84,7 +110,8 @@ class JobManager:
             if not entry.is_file() or entry.name.startswith(".") or entry.suffix != ".json":
                 continue
             try:
-                items.append(JobCheckpoint.model_validate_json(entry.read_text(encoding="utf-8")))
+                raw = _retry_on_windows_lock(lambda: entry.read_text(encoding="utf-8"))
+                items.append(JobCheckpoint.model_validate_json(raw))
             except Exception as exc:
                 logger.warning("Skipping corrupt job checkpoint %s: %s", entry.name, exc)
         items.sort(key=lambda j: j.updated_at, reverse=True)

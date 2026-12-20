@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 from config.settings import get_settings
 
 
+@lru_cache(maxsize=1)
 def get_celery_app() -> Any:
-    """Create and configure a Celery instance lazily (never imported on lightweight web boot)."""
+    """Create and configure the Celery singleton lazily (never imported on lightweight web boot).
+
+    Cached so the web dispatcher and the worker share one app instance and its task registry.
+    """
     from celery import Celery  # type: ignore[import-not-found]
 
     settings = get_settings()

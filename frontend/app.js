@@ -34,6 +34,9 @@ let selectedSegmentId = null;
 let userLocalDirHandle = null;
 let lastQcReport = null;
 let pendingVerifyEmail = "";
+let localAiAssets = { bgm: [], fonts: [] };
+let serverExportDirCache = "";
+let activeDialogResolver = null;
 
 const ALL_PERMISSION_LABELS = {
   "dashboard:view": "Xem Studio & Media",
@@ -173,13 +176,47 @@ const els = {
 
   btnViewSource: document.getElementById("btn-view-source"),
   btnViewRendered: document.getElementById("btn-view-rendered"),
+  btnStageDeleteVideo: document.getElementById("btn-stage-delete-video"),
   stageActiveStyle: document.getElementById("stage-active-style"),
   previewCanvasFrame: document.getElementById("preview-canvas-frame"),
   studioVideoPlayer: document.getElementById("studio-video-player"),
   stageEmptyState: document.getElementById("stage-empty-state"),
   stagePreviewCaption: document.getElementById("stage-preview-caption"),
 
+  appDialogModal: document.getElementById("app-dialog-modal"),
+  appDialogIcon: document.getElementById("app-dialog-icon"),
+  appDialogTitle: document.getElementById("app-dialog-title"),
+  appDialogMessage: document.getElementById("app-dialog-message"),
+  appDialogDetail: document.getElementById("app-dialog-detail"),
+  btnAppDialogClose: document.getElementById("btn-app-dialog-close"),
+  btnAppDialogCancel: document.getElementById("btn-app-dialog-cancel"),
+  btnAppDialogConfirm: document.getElementById("btn-app-dialog-confirm"),
+
+  exportModal: document.getElementById("export-modal"),
+  btnCloseExportModal: document.getElementById("btn-close-export-modal"),
+  btnCancelExportModal: document.getElementById("btn-cancel-export-modal"),
+  btnExportModalConfirm: document.getElementById("btn-export-modal-confirm"),
+  exportModalFilename: document.getElementById("export-modal-filename"),
+  radExportExisting: document.getElementById("rad-export-existing"),
+  radExportRender: document.getElementById("rad-export-render"),
+  exportModalFolderBadge: document.getElementById("export-modal-folder-badge"),
+  btnExportModalPickFolder: document.getElementById("btn-export-modal-pick-folder"),
+  exportModalServerWrap: document.getElementById("export-modal-server-wrap"),
+  chkExportUseServerDir: document.getElementById("chk-export-use-server-dir"),
+  exportModalServerDir: document.getElementById("export-modal-server-dir"),
+  btnExportModalBrowseServer: document.getElementById("btn-export-modal-browse-server"),
+
   studioPlanProfile: document.getElementById("studio-plan-profile"),
+  btnRefreshAiStatus: document.getElementById("btn-refresh-ai-status"),
+  claudeCliStatusBadge: document.getElementById("claude-cli-status-badge"),
+  aiPromptInput: document.getElementById("ai-prompt-input"),
+  btnAiPromptRun: document.getElementById("btn-ai-prompt-run"),
+  btnAiPromptPlan: document.getElementById("btn-ai-prompt-plan"),
+  aiPromptResult: document.getElementById("ai-prompt-result"),
+  quickOpSelect: document.getElementById("quick-op-select"),
+  quickOpFields: document.getElementById("quick-op-fields"),
+  btnRunQuickEdit: document.getElementById("btn-run-quick-edit"),
+  quickEditResult: document.getElementById("quick-edit-result"),
   btnCreatePlan: document.getElementById("btn-create-plan"),
   btnEstimateCost: document.getElementById("btn-estimate-cost"),
   costEstimateBadge: document.getElementById("cost-estimate-badge"),
@@ -252,6 +289,195 @@ function showToast(message, type = "info") {
   el.textContent = message;
   els.toastContainer.appendChild(el);
   setTimeout(() => el.remove(), 4200);
+}
+
+const DIALOG_ICONS = {
+  info: "ℹ",
+  ok: "✓",
+  warn: "!",
+  err: "✕",
+};
+
+function closeAppDialog(result) {
+  els.appDialogModal?.classList.add("hidden");
+  if (activeDialogResolver) {
+    const resolve = activeDialogResolver;
+    activeDialogResolver = null;
+    resolve(result);
+  }
+}
+
+function openAppDialog({
+  title = "Thông báo",
+  message = "",
+  detail = "",
+  tone = "info",
+  confirmText = "Đồng ý",
+  cancelText = "Hủy",
+  showCancel = false,
+  danger = false,
+} = {}) {
+  if (!els.appDialogModal) {
+    if (showCancel) return Promise.resolve(window.confirm(message || title));
+    window.alert(message || title);
+    return Promise.resolve(true);
+  }
+  if (activeDialogResolver) closeAppDialog(false);
+
+  if (els.appDialogIcon) {
+    els.appDialogIcon.className = `dialog-badge ${tone}`;
+    els.appDialogIcon.textContent = DIALOG_ICONS[tone] || "ℹ";
+  }
+  if (els.appDialogTitle) els.appDialogTitle.textContent = title;
+  if (els.appDialogMessage) els.appDialogMessage.textContent = message;
+  if (els.appDialogDetail) {
+    const cleanDetail = String(detail || "").trim();
+    els.appDialogDetail.textContent = cleanDetail;
+    els.appDialogDetail.classList.toggle("hidden", !cleanDetail);
+  }
+  if (els.btnAppDialogCancel) {
+    els.btnAppDialogCancel.textContent = cancelText;
+    els.btnAppDialogCancel.classList.toggle("hidden", !showCancel);
+  }
+  if (els.btnAppDialogConfirm) {
+    els.btnAppDialogConfirm.textContent = confirmText;
+    els.btnAppDialogConfirm.className = `btn btn-sm ${danger ? "btn-danger" : "btn-primary"}`;
+  }
+
+  els.appDialogModal.classList.remove("hidden");
+  return new Promise((resolve) => {
+    activeDialogResolver = resolve;
+  });
+}
+
+function showConfirmModal({
+  title = "Xác nhận",
+  message = "",
+  detail = "",
+  confirmText = "Xác nhận",
+  cancelText = "Hủy",
+  tone = "warn",
+  danger = false,
+} = {}) {
+  return openAppDialog({
+    title,
+    message,
+    detail,
+    tone,
+    confirmText,
+    cancelText,
+    showCancel: true,
+    danger,
+  });
+}
+
+function showAlertModal({
+  title = "Thông báo",
+  message = "",
+  detail = "",
+  okText = "Đã hiểu",
+  tone = "ok",
+} = {}) {
+  return openAppDialog({
+    title,
+    message,
+    detail,
+    tone,
+    confirmText: okText,
+    showCancel: false,
+    danger: false,
+  });
+}
+
+function normalizeMediaPath(rawPath) {
+  return String(rawPath || "").trim().replace(/\\/g, "/").replace(/\/+/g, "/");
+}
+
+function mediaBasename(rawPath) {
+  const norm = normalizeMediaPath(rawPath);
+  const parts = norm.split("/");
+  return parts[parts.length - 1] || norm;
+}
+
+function isSameMediaPath(a, b) {
+  const na = normalizeMediaPath(a);
+  const nb = normalizeMediaPath(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.endsWith(`/${nb}`) || nb.endsWith(`/${na}`)) return true;
+  const uidTag = currentUser ? `/user_${currentUser.id}/` : "";
+  if (uidTag) {
+    const idxA = na.indexOf(uidTag);
+    const idxB = nb.indexOf(uidTag);
+    if (idxA !== -1 && idxB !== -1) {
+      return na.slice(idxA) === nb.slice(idxB);
+    }
+  }
+  return false;
+}
+
+function updateStageDeleteButton() {
+  if (!els.btnStageDeleteVideo) return;
+  const currentTarget = activeViewMode === "rendered" ? renderedVideoPath : activeVideoPath;
+  const canDelete = Boolean(currentTarget) && hasPerm("export:test");
+  els.btnStageDeleteVideo.classList.toggle("hidden", !canDelete);
+}
+
+function clearRenderedVideoState() {
+  renderedVideoPath = "";
+  lastQcReport = null;
+  if (els.btnViewRendered) els.btnViewRendered.disabled = true;
+  if (els.btnRunQc) els.btnRunQc.disabled = true;
+  if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = true;
+  if (els.qcScoreBadge) {
+    els.qcScoreBadge.textContent = "--";
+    els.qcScoreBadge.className = "chip";
+  }
+  if (els.qcChecksList) {
+    els.qcChecksList.innerHTML = '<p class="muted-sm">Chưa có báo cáo QC.</p>';
+  }
+}
+
+function clearMainStageVideo() {
+  if (els.studioVideoPlayer) {
+    try {
+      els.studioVideoPlayer.pause();
+    } catch (_) {
+      // Ignore
+    }
+    els.studioVideoPlayer.removeAttribute("src");
+    els.studioVideoPlayer.load();
+    els.studioVideoPlayer.classList.add("hidden");
+  }
+  els.stageEmptyState?.classList.remove("hidden");
+  activeVideoPath = "";
+  activeViewMode = "source";
+  lastAnalysisData = null;
+  lastEditingPlan = null;
+  selectedSegmentId = null;
+  els.btnViewSource?.classList.add("active");
+  els.btnViewRendered?.classList.remove("active");
+  if (els.activeProjectBadge) els.activeProjectBadge.textContent = "Video chưa đặt tên";
+  if (els.timelineTimecode) els.timelineTimecode.textContent = "00:00.0 / 00:00.0";
+  if (els.timelinePlayhead) els.timelinePlayhead.style.left = "22%";
+  if (els.studioPlanSummary) {
+    els.studioPlanSummary.textContent =
+      'Chọn video rồi nhấn "Dựng tự động bằng AI" hoặc ✂ để xem timeline Hook → Main → Ending.';
+  }
+  if (els.timelineTrackSegments) {
+    els.timelineTrackSegments.innerHTML = `
+      <div class="tl-demo-seg hook">Hook</div>
+      <div class="tl-demo-seg main">Main · Nội dung chính</div>
+      <div class="tl-demo-seg ending">Ending</div>
+    `;
+  }
+  if (els.segmentInspector) {
+    els.segmentInspector.innerHTML =
+      "Nhấp vào một khối trên Timeline bên dưới để xem và nhảy tới phân đoạn đó.";
+  }
+  updateStageCaption();
+  updateStageDeleteButton();
+  applyRbacUi();
 }
 
 function hasPerm(perm) {
@@ -384,13 +610,14 @@ function loadVideoIntoPlayer(videoPath, mode = "source") {
   els.stageEmptyState?.classList.add("hidden");
   els.studioVideoPlayer.load();
   updateStageCaption();
+  updateStageDeleteButton();
 }
 
 function selectSourceVideo(pathStr, labelName) {
   activeVideoPath = pathStr;
   if (els.activeProjectBadge) els.activeProjectBadge.textContent = labelName || pathStr;
   loadVideoIntoPlayer(pathStr, "source");
-  renderMediaLists();
+  renderMediaLists({ autoSelectFirst: false });
 }
 
 function applyRbacUi() {
@@ -412,11 +639,17 @@ function applyRbacUi() {
   if (els.btnStudioAnalyze) els.btnStudioAnalyze.disabled = !canOperate;
   if (els.btnStudioAnalyzeQuick) els.btnStudioAnalyzeQuick.disabled = !canOperate;
   if (els.btnCreatePlan) els.btnCreatePlan.disabled = !canOperate;
-  if (els.btnRenderTop) els.btnRenderTop.disabled = !canOperate || (!lastEditingPlan && !activeVideoPath);
+  if (els.btnRenderTop) {
+    els.btnRenderTop.disabled = !canOperate || (!lastEditingPlan && !activeVideoPath && !renderedVideoPath);
+  }
   if (els.btnRenderSide) els.btnRenderSide.disabled = !canOperate || !lastEditingPlan;
+  updateStageDeleteButton();
   if (els.btnOneClickEdit) els.btnOneClickEdit.disabled = !canOperate;
   if (els.btnQuickPreview) els.btnQuickPreview.disabled = !canOperate;
   if (els.btnMobileAiPill) els.btnMobileAiPill.disabled = !canOperate;
+  if (els.btnAiPromptRun) els.btnAiPromptRun.disabled = !canOperate;
+  if (els.btnAiPromptPlan) els.btnAiPromptPlan.disabled = !canOperate;
+  if (els.btnRunQuickEdit) els.btnRunQuickEdit.disabled = !canOperate;
   if (els.btnRunBatch) els.btnRunBatch.disabled = !canOperate;
   if (els.btnLearnStyle) els.btnLearnStyle.disabled = !canCreateProfile;
   if (els.btnCreateProfile) els.btnCreateProfile.disabled = !canCreateProfile;
@@ -582,7 +815,7 @@ async function handleLogin(event) {
   }
 }
 
-function renderMediaLists() {
+function renderMediaLists({ autoSelectFirst = true } = {}) {
   if (!workspaceCache) return;
   const videoRegex = /\.(mp4|mov|mkv|webm|avi)$/i;
   const inputVideos = (workspaceCache.input_files || []).filter((f) => videoRegex.test(f.name));
@@ -597,11 +830,11 @@ function renderMediaLists() {
     els.mediaInputList.innerHTML = inputVideos
       .map((f, idx) => {
         const uidPrefix = currentUser ? `input/user_${currentUser.id}/${f.name}` : `input/${f.name}`;
-        const active = activeVideoPath === uidPrefix || activeVideoPath === f.path;
+        const active = isSameMediaPath(activeVideoPath, uidPrefix) || isSameMediaPath(activeVideoPath, f.path);
         return `
         <div class="thumb-tile ${active ? "active" : ""}" data-src-path="${escapeHtml(uidPrefix)}" data-src-name="${escapeHtml(f.name)}">
           <div class="thumb-art tone-${idx % 4}">
-            <button type="button" class="thumb-del-btn" data-del-path="${escapeHtml(uidPrefix)}" title="Xóa video">✕</button>
+            <button type="button" class="thumb-del-btn" data-del-path="${escapeHtml(uidPrefix)}" data-del-name="${escapeHtml(f.name)}" title="Xóa video">✕</button>
             <span class="thumb-badge">${escapeHtml(formatBytes(f.size_bytes))}</span>
           </div>
           <div class="thumb-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
@@ -620,11 +853,11 @@ function renderMediaLists() {
     els.mediaInputList.querySelectorAll(".thumb-del-btn").forEach((btn) => {
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
-        await deleteUserMediaFile(btn.dataset.delPath);
+        await deleteUserMediaFile(btn.dataset.delPath, btn.dataset.delName);
       });
     });
 
-    if (!activeVideoPath && inputVideos[0]) {
+    if (autoSelectFirst && !activeVideoPath && inputVideos[0]) {
       const uidPrefix = currentUser ? `input/user_${currentUser.id}/${inputVideos[0].name}` : `input/${inputVideos[0].name}`;
       selectSourceVideo(uidPrefix, inputVideos[0].name);
       applyRbacUi();
@@ -653,6 +886,7 @@ function renderMediaLists() {
           <div class="btn-row">
             <button type="button" class="btn btn-ghost btn-xs btn-play-out" data-out-path="${escapeHtml(f.path)}">Xem</button>
             <button type="button" class="btn btn-outline btn-xs btn-save-out" data-out-path="${escapeHtml(f.path)}" data-out-name="${escapeHtml(f.name)}">Lưu máy</button>
+            <button type="button" class="btn btn-danger-outline btn-xs btn-del-out" data-del-path="${escapeHtml(f.path)}" data-del-name="${escapeHtml(f.name)}">Xóa</button>
           </div>
         </div>`
         )
@@ -666,6 +900,7 @@ function renderMediaLists() {
       if (els.btnRunQc) els.btnRunQc.disabled = false;
       if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
       loadVideoIntoPlayer(renderedVideoPath, "rendered");
+      applyRbacUi();
     });
   });
 
@@ -674,24 +909,86 @@ function renderMediaLists() {
       saveArtifactToUserLocalFolder(btn.dataset.outPath, btn.dataset.outName, null);
     });
   });
+
+  els.mediaOutputList.querySelectorAll(".btn-del-out").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await deleteUserMediaFile(btn.dataset.delPath, btn.dataset.delName);
+    });
+  });
 }
 
-async function deleteUserMediaFile(pathStr) {
-  if (!pathStr || !confirm("Bạn chắc chắn muốn xóa file video này?")) return;
+async function deleteUserMediaFile(pathStr, displayName = "") {
+  if (!pathStr) return;
+  const label = displayName || mediaBasename(pathStr);
+  const confirmed = await showConfirmModal({
+    title: "Xác nhận xóa video",
+    message: `Bạn có chắc chắn muốn xóa vĩnh viễn video '${label}'?`,
+    detail: "File sẽ bị xóa khỏi thư viện lưu trữ và không thể khôi phục.",
+    confirmText: "Xóa video",
+    cancelText: "Giữ lại",
+    tone: "warn",
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  const deletingActive = isSameMediaPath(activeVideoPath, pathStr);
+  const deletingRendered = isSameMediaPath(renderedVideoPath, pathStr);
+  const playingDeleted =
+    (activeViewMode === "source" && deletingActive) ||
+    (activeViewMode === "rendered" && deletingRendered);
+
+  if (playingDeleted && els.studioVideoPlayer) {
+    try {
+      els.studioVideoPlayer.pause();
+    } catch (_) {
+      // Ignore
+    }
+    els.studioVideoPlayer.removeAttribute("src");
+    els.studioVideoPlayer.load();
+  }
+
   try {
     await apiFetch(`/api/videos/file?path=${encodeURIComponent(pathStr)}`, { method: "DELETE" });
-    if (activeVideoPath === pathStr) {
-      activeVideoPath = "";
-      if (els.activeProjectBadge) els.activeProjectBadge.textContent = "Video chưa đặt tên";
+    if (els.studioUploadInput) els.studioUploadInput.value = "";
+
+    if (deletingRendered) {
+      clearRenderedVideoState();
     }
-    await loadWorkspaceFiles();
-    showToast("Đã xóa video khỏi thư viện cá nhân.", "ok");
+    if (deletingActive) {
+      clearMainStageVideo();
+    } else if (deletingRendered && activeViewMode === "rendered") {
+      if (activeVideoPath) {
+        loadVideoIntoPlayer(activeVideoPath, "source");
+      } else {
+        clearMainStageVideo();
+      }
+    }
+
+    await Promise.all([loadWorkspaceFiles({ autoSelectFirst: false }), loadVideoHistory()]);
+    applyRbacUi();
+    showToast(`Đã xóa '${label}'.`, "ok");
+    await showAlertModal({
+      title: "Đã xóa video thành công",
+      message: `Video '${label}' đã được xóa khỏi lưu trữ và màn hình chính.`,
+      tone: "ok",
+      okText: "Đóng",
+    });
   } catch (err) {
+    if (playingDeleted) {
+      const restoreTarget = activeViewMode === "rendered" ? renderedVideoPath : activeVideoPath;
+      if (restoreTarget) loadVideoIntoPlayer(restoreTarget, activeViewMode);
+    }
     showToast(`Không xóa được video: ${err.message}`, "err");
+    await showAlertModal({
+      title: "Không xóa được video",
+      message: err.message || "Đã xảy ra lỗi khi xóa file.",
+      tone: "err",
+      okText: "Đóng",
+    });
   }
 }
 
-async function loadWorkspaceFiles() {
+async function loadWorkspaceFiles({ autoSelectFirst = true } = {}) {
   try {
     const { data } = await apiFetch("/api/workspace/files");
     workspaceCache = data;
@@ -700,7 +997,7 @@ async function loadWorkspaceFiles() {
       els.studioAnalyzeStatus.textContent =
         "Đang chạy trên Cloud Web nhẹ — hỗ trợ quản lý media, mẫu & phát video; xử lý FFmpeg chạy trên Worker/Local.";
     }
-    renderMediaLists();
+    renderMediaLists({ autoSelectFirst });
   } catch (err) {
     if (els.mediaInputList) {
       els.mediaInputList.innerHTML = `<p class="muted-sm">Không tải được danh sách file: ${escapeHtml(err.message)}</p>`;
@@ -724,15 +1021,27 @@ async function loadUserQuota() {
 }
 
 async function wipeAccountData() {
-  if (!confirm("Thao tác này sẽ xóa toàn bộ video tải lên, bản dựng và lịch sử của bạn. Tiếp tục?")) return;
+  const confirmed = await showConfirmModal({
+    title: "Xóa toàn bộ dữ liệu cá nhân",
+    message: "Thao tác này sẽ xóa toàn bộ video tải lên, bản dựng và lịch sử của bạn.",
+    detail: "Dữ liệu sau khi xóa không thể khôi phục.",
+    confirmText: "Xóa toàn bộ",
+    cancelText: "Hủy",
+    tone: "err",
+    danger: true,
+  });
+  if (!confirmed) return;
   try {
     await apiFetch("/api/account/data", { method: "DELETE" });
-    activeVideoPath = "";
-    renderedVideoPath = "";
-    lastEditingPlan = null;
-    if (els.activeProjectBadge) els.activeProjectBadge.textContent = "Video chưa đặt tên";
-    await Promise.all([loadWorkspaceFiles(), loadVideoHistory(), loadUserQuota()]);
+    clearRenderedVideoState();
+    clearMainStageVideo();
+    await Promise.all([loadWorkspaceFiles({ autoSelectFirst: false }), loadVideoHistory(), loadUserQuota()]);
     showToast("Đã xóa toàn bộ dữ liệu cá nhân của bạn.", "ok");
+    await showAlertModal({
+      title: "Đã xóa toàn bộ dữ liệu",
+      message: "Toàn bộ video, bản dựng và lịch sử cá nhân của bạn đã được dọn sạch.",
+      tone: "ok",
+    });
   } catch (err) {
     showToast(`Lỗi xóa dữ liệu: ${err.message}`, "err");
   }
@@ -784,11 +1093,13 @@ async function uploadStudioVideoFile(file) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
     showToast(`Đã tải lên '${data.filename}'`, "ok");
-    await loadWorkspaceFiles();
+    await loadWorkspaceFiles({ autoSelectFirst: false });
     selectSourceVideo(data.relative_path, data.filename);
     applyRbacUi();
   } catch (err) {
     showToast(`Lỗi tải lên: ${err.message}`, "err");
+  } finally {
+    if (els.studioUploadInput) els.studioUploadInput.value = "";
   }
 }
 
@@ -1222,30 +1533,39 @@ async function createEditingPlan() {
   }
 }
 
-async function renderRoughCut() {
+async function renderRoughCut({
+  suppressAutoSave = false,
+  suppressToast = false,
+  autoExportOverride = null,
+} = {}) {
   if (!lastEditingPlan) {
     if (activeVideoPath) {
-      await runOneClickEdit(Boolean(els.chkRoughcutPreview?.checked));
-      return;
+      return await runOneClickEdit(Boolean(els.chkRoughcutPreview?.checked), {
+        suppressAutoSave,
+        suppressToast,
+        autoExportOverride,
+      });
     }
     showToast("Hãy chọn video và lập kế hoạch trước khi xuất.", "err");
-    return;
+    return null;
   }
   const useSubtitles = Boolean(els.chkFullSubtitles?.checked ?? true);
   const useAudioMix = Boolean(els.chkFullAudio?.checked ?? true);
   const useColorTrans = Boolean(els.chkFullColor?.checked ?? true);
   const isRoughCutOnly = !useSubtitles && !useAudioMix && !useColorTrans;
   const endpoint = isRoughCutOnly ? "/api/editor/rough-cut" : "/api/editor/render";
+  const autoExp =
+    autoExportOverride !== null ? Boolean(autoExportOverride) : Boolean(els.chkRoughcutExport?.checked);
   const bodyPayload = isRoughCutOnly
     ? {
         plan: lastEditingPlan,
         preview: Boolean(els.chkRoughcutPreview?.checked),
-        auto_export: Boolean(els.chkRoughcutExport?.checked),
+        auto_export: autoExp,
       }
     : {
         plan: lastEditingPlan,
         preview: Boolean(els.chkRoughcutPreview?.checked),
-        auto_export: Boolean(els.chkRoughcutExport?.checked),
+        auto_export: autoExp,
         enable_subtitles: useSubtitles,
         enable_audio_mix: useAudioMix,
         enable_color_grading: useColorTrans,
@@ -1268,14 +1588,26 @@ async function renderRoughCut() {
     if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
     loadVideoIntoPlayer(renderedVideoPath, "rendered");
     if (lastQcReport) renderQcReport(lastQcReport);
-    await Promise.all([loadWorkspaceFiles(), loadVideoHistory(), loadUserQuota()]);
-    if (userLocalDirHandle && els.chkAutoSaveBrowserFolder?.checked) {
+    await Promise.all([loadWorkspaceFiles({ autoSelectFirst: false }), loadVideoHistory(), loadUserQuota()]);
+    applyRbacUi();
+    if (!suppressAutoSave && userLocalDirHandle && els.chkAutoSaveBrowserFolder?.checked) {
       await saveArtifactToUserLocalFolder(renderedVideoPath, null, lastQcReport);
     }
     const qcTag = data.qc_score != null ? `, QC ${data.qc_score}%` : "";
-    showToast(`Xuất video thành công (${data.width}×${data.height}, ${data.duration_sec}s${qcTag})!`, "ok");
+    if (!suppressToast) {
+      showToast(`Xuất video thành công (${data.width}×${data.height}, ${data.duration_sec}s${qcTag})!`, "ok");
+    }
+    return {
+      path: renderedVideoPath,
+      qcReport: lastQcReport,
+      qcScore: data.qc_score,
+      width: data.width,
+      height: data.height,
+      duration_sec: data.duration_sec,
+    };
   } catch (err) {
     showToast(`Lỗi xuất video: ${err.message}`, "err");
+    return null;
   }
 }
 
@@ -1335,13 +1667,23 @@ const STAGE_LABELS = {
   export: "Đang lưu file & QC report...",
 };
 
-async function runOneClickEdit(forcePreview = false) {
+async function runOneClickEdit(
+  forcePreview = false,
+  { suppressAutoSave = false, suppressToast = false, autoExportOverride = null } = {}
+) {
   if (!activeVideoPath) {
-    showToast("Hãy chọn một video từ Thư viện trước.", "err");
-    return;
+    const promptText = (els.aiPromptInput?.value || "").trim();
+    if (promptText.length >= 2) {
+      return await runAiPromptEdit(false);
+    }
+    els.aiPromptInput?.focus();
+    showToast("Hãy nhập ý tưởng vào ô Trợ lý AI để tự tạo video, hoặc tải video từ Thư viện.", "info");
+    return null;
   }
   const previewFlag = Boolean(forcePreview || els.chkRoughcutPreview?.checked);
   const profileName = els.studioPlanProfile?.value || selectedProfileName || "sample_viral_tiktok";
+  const autoExp =
+    autoExportOverride !== null ? Boolean(autoExportOverride) : Boolean(els.chkRoughcutExport?.checked ?? true);
   updateJobProgress(true, 5, `Khởi tạo dựng (${profileName})...`);
   showToast(`Đang dựng tự động bằng AI (${profileName}, ${targetAspectRatio})...`, "info");
 
@@ -1353,7 +1695,7 @@ async function runOneClickEdit(forcePreview = false) {
         profile_name: profileName,
         target_aspect_ratio: targetAspectRatio,
         preview: previewFlag,
-        auto_export: Boolean(els.chkRoughcutExport?.checked ?? true),
+        auto_export: autoExp,
         enable_asr: Boolean(els.chkStudioAsr?.checked ?? true),
         use_claude: true,
         auto_repair: Boolean(els.chkFullRepair?.checked ?? true),
@@ -1390,14 +1732,23 @@ async function runOneClickEdit(forcePreview = false) {
       loadVideoIntoPlayer(renderedVideoPath, "rendered");
     }
     if (lastQcReport) renderQcReport(lastQcReport);
-    await Promise.all([loadWorkspaceFiles(), loadVideoHistory(), loadBatchJobs(), loadUserQuota()]);
-    if (renderedVideoPath && userLocalDirHandle && els.chkAutoSaveBrowserFolder?.checked) {
+    await Promise.all([loadWorkspaceFiles({ autoSelectFirst: false }), loadVideoHistory(), loadBatchJobs(), loadUserQuota()]);
+    applyRbacUi();
+    if (!suppressAutoSave && renderedVideoPath && userLocalDirHandle && els.chkAutoSaveBrowserFolder?.checked) {
       await saveArtifactToUserLocalFolder(renderedVideoPath, null, lastQcReport);
     }
-    showToast(`Dựng AI hoàn tất! (QC ${finalJob.qc_score ?? 100}%)`, "ok");
+    if (!suppressToast) {
+      showToast(`Dựng AI hoàn tất! (QC ${finalJob.qc_score ?? 100}%)`, "ok");
+    }
+    return {
+      path: renderedVideoPath,
+      qcReport: lastQcReport,
+      qcScore: finalJob.qc_score,
+    };
   } catch (err) {
     updateJobProgress(false);
     showToast(`Lỗi dựng AI: ${err.message}`, "err");
+    return null;
   }
 }
 
@@ -1611,7 +1962,7 @@ function triggerBrowserDownload(streamUrl, filename) {
 }
 
 async function saveArtifactToUserLocalFolder(videoPath, customFilename = null, qcReportObj = null) {
-  if (!videoPath) return;
+  if (!videoPath) return null;
   const cleanName = customFilename || String(videoPath).split(/[\\/]/).pop() || "framemint_video.mp4";
   const streamUrl = buildUrl(
     `/api/media/stream?path=${encodeURIComponent(videoPath)}&token=${encodeURIComponent(authToken)}`
@@ -1620,7 +1971,7 @@ async function saveArtifactToUserLocalFolder(videoPath, customFilename = null, q
   if (!userLocalDirHandle || !window.showDirectoryPicker) {
     triggerBrowserDownload(streamUrl, cleanName);
     showToast(`Đang tải về máy: ${cleanName}`, "info");
-    return;
+    return { savedName: cleanName, locationLabel: "Thư mục tải xuống của trình duyệt", method: "download" };
   }
 
   try {
@@ -1651,9 +2002,211 @@ async function saveArtifactToUserLocalFolder(videoPath, customFilename = null, q
       await qcWritable.close();
     }
     showToast(`Đã lưu vào '${userLocalDirHandle.name}/${uniqueName}'!`, "ok");
+    return {
+      savedName: uniqueName,
+      locationLabel: `${userLocalDirHandle.name}/${uniqueName}`,
+      method: "directory",
+    };
   } catch (err) {
     showToast(`Chuyển sang tải trực tiếp (${err.message})`, "info");
     triggerBrowserDownload(streamUrl, cleanName);
+    return { savedName: cleanName, locationLabel: "Thư mục tải xuống của trình duyệt", method: "download" };
+  }
+}
+
+async function saveVideoToFileHandle(videoPath, fileHandle) {
+  const streamUrl = buildMediaStreamUrl(videoPath);
+  const res = await fetch(streamUrl);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  const writable = await fileHandle.createWritable();
+  await writable.write(blob);
+  await writable.close();
+  return fileHandle.name;
+}
+
+function updateExportModalBadges() {
+  if (els.exportModalFolderBadge) {
+    if (userLocalDirHandle) {
+      els.exportModalFolderBadge.textContent = `📁 ${userLocalDirHandle.name}`;
+      els.exportModalFolderBadge.className = "chip ok";
+    } else {
+      els.exportModalFolderBadge.textContent = window.showSaveFilePicker
+        ? "Chọn vị trí lưu khi bấm Xuất & Lưu"
+        : "Tải về thư mục Downloads";
+      els.exportModalFolderBadge.className = "chip";
+    }
+  }
+}
+
+function openExportModal() {
+  if (!activeVideoPath && !renderedVideoPath && !lastEditingPlan) {
+    showToast("Hãy chọn hoặc dựng một video trước khi xuất.", "warn");
+    return;
+  }
+
+  const basePath = renderedVideoPath || activeVideoPath || "framemint_video.mp4";
+  const baseName = mediaBasename(basePath);
+  const stem = baseName.replace(/\.[^.]+$/, "") || "framemint_video";
+  const defaultOutName = renderedVideoPath ? `${stem}.mp4` : `${stem}__${targetAspectRatio.replace(":", "x")}.mp4`;
+  if (els.exportModalFilename) {
+    els.exportModalFilename.value = defaultOutName;
+  }
+
+  const hasExistingRendered = Boolean(renderedVideoPath);
+  if (els.radExportExisting) {
+    els.radExportExisting.disabled = !hasExistingRendered;
+    els.radExportExisting.checked = hasExistingRendered;
+  }
+  if (els.radExportRender) {
+    els.radExportRender.disabled = !activeVideoPath && !lastEditingPlan;
+    els.radExportRender.checked = !hasExistingRendered;
+  }
+
+  const canConfigServer = hasPerm("export:config");
+  els.exportModalServerWrap?.classList.toggle("hidden", !canConfigServer);
+  if (canConfigServer) {
+    if (els.exportModalServerDir && !els.exportModalServerDir.value) {
+      els.exportModalServerDir.value = serverExportDirCache || els.exportDirInput?.value || "";
+    }
+    if (els.chkExportUseServerDir) {
+      els.chkExportUseServerDir.checked = false;
+    }
+  }
+
+  updateExportModalBadges();
+  els.exportModal?.classList.remove("hidden");
+}
+
+function closeExportModal() {
+  els.exportModal?.classList.add("hidden");
+}
+
+async function confirmExportModal() {
+  let desiredFilename = (els.exportModalFilename?.value || "").trim() || "framemint_video.mp4";
+  if (!/\.[a-z0-9]{2,5}$/i.test(desiredFilename)) {
+    desiredFilename += ".mp4";
+  }
+
+  const sourceMode = els.radExportExisting?.checked && renderedVideoPath ? "existing" : "render";
+  const useServerDir = Boolean(hasPerm("export:config") && els.chkExportUseServerDir?.checked);
+  const serverTargetDir = (els.exportModalServerDir?.value || "").trim();
+
+  if (useServerDir && !serverTargetDir) {
+    showToast("Vui lòng nhập hoặc duyệt chọn thư mục lưu trên máy.", "warn");
+    return;
+  }
+
+  // Acquire browser save handle synchronously within the user-click gesture before async render
+  let pickedFileHandle = null;
+  if (!useServerDir) {
+    if (userLocalDirHandle && window.showDirectoryPicker) {
+      try {
+        let perm = await userLocalDirHandle.queryPermission({ mode: "readwrite" });
+        if (perm !== "granted") {
+          perm = await userLocalDirHandle.requestPermission({ mode: "readwrite" });
+        }
+        if (perm !== "granted") {
+          userLocalDirHandle = null;
+        }
+      } catch (_) {
+        userLocalDirHandle = null;
+      }
+    }
+
+    if (!userLocalDirHandle && window.showSaveFilePicker) {
+      try {
+        pickedFileHandle = await window.showSaveFilePicker({
+          suggestedName: desiredFilename,
+          types: [{ description: "MP4 Video", accept: { "video/mp4": [".mp4"] } }],
+        });
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        pickedFileHandle = null;
+      }
+    } else if (!userLocalDirHandle && window.showDirectoryPicker) {
+      try {
+        const handle = await window.showDirectoryPicker({
+          id: "framemint_user_export",
+          mode: "readwrite",
+        });
+        userLocalDirHandle = handle;
+        updateUserFolderBadge();
+        updateExportModalBadges();
+        if (currentUser) await saveDirHandleToIdb(`dir_${currentUser.id}`, handle);
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+  }
+
+  closeExportModal();
+
+  let targetVideoPath = renderedVideoPath;
+  let qcObj = lastQcReport;
+  let qcScore = lastQcReport?.score ?? null;
+
+  if (sourceMode === "render" || !targetVideoPath) {
+    const renderedInfo = await renderRoughCut({
+      suppressAutoSave: true,
+      suppressToast: true,
+      autoExportOverride: false,
+    });
+    if (!renderedInfo || !renderedInfo.path) return;
+    targetVideoPath = renderedInfo.path;
+    qcObj = renderedInfo.qcReport || lastQcReport;
+    qcScore = renderedInfo.qcScore ?? qcObj?.score ?? null;
+  }
+
+  try {
+    if (useServerDir) {
+      const { data: savedRes } = await apiFetch("/api/export/save-local", {
+        method: "POST",
+        body: JSON.stringify({
+          video_path: targetVideoPath,
+          target_dir: serverTargetDir,
+          filename: desiredFilename,
+        }),
+      });
+      await Promise.all([loadExportConfig(), loadWorkspaceFiles({ autoSelectFirst: false }), loadVideoHistory()]);
+      const qcNote = qcScore != null ? ` · QC ${qcScore}%` : "";
+      showToast(`Đã xuất và lưu '${savedRes.filename}'!`, "ok");
+      await showAlertModal({
+        title: "Xuất video thành công!",
+        message: `Video đã được lưu thành công${qcNote}.`,
+        detail: `Đường dẫn: ${savedRes.saved_path}\nDung lượng: ${formatBytes(savedRes.size_bytes)}`,
+        tone: "ok",
+      });
+      return;
+    }
+
+    if (pickedFileHandle) {
+      const savedName = await saveVideoToFileHandle(targetVideoPath, pickedFileHandle);
+      const qcNote = qcScore != null ? ` · QC ${qcScore}%` : "";
+      showToast(`Đã lưu video '${savedName}'!`, "ok");
+      await showAlertModal({
+        title: "Xuất video thành công!",
+        message: `Video '${savedName}' đã được lưu vào vị trí bạn chọn${qcNote}.`,
+        tone: "ok",
+      });
+      return;
+    }
+
+    const res = await saveArtifactToUserLocalFolder(targetVideoPath, desiredFilename, qcObj);
+    const qcNote = qcScore != null ? ` · QC ${qcScore}%` : "";
+    await showAlertModal({
+      title: "Xuất video thành công!",
+      message: `Video đã được lưu thành công${qcNote}.`,
+      detail: res ? `Vị trí: ${res.locationLabel}` : `File: ${desiredFilename}`,
+      tone: "ok",
+    });
+  } catch (err) {
+    showToast(`Lỗi lưu video: ${err.message}`, "err");
+    await showAlertModal({
+      title: "Không lưu được video",
+      message: err.message || "Đã xảy ra lỗi khi lưu video.",
+      tone: "err",
+    });
   }
 }
 
@@ -1673,7 +2226,9 @@ async function browseServerExportDir() {
 }
 
 function renderExportConfig(data) {
+  serverExportDirCache = data.export_dir || "";
   if (els.exportDirInput) els.exportDirInput.value = data.export_dir;
+  if (els.exportModalServerDir) els.exportModalServerDir.value = data.export_dir;
   if (els.exportExistsBadge) {
     els.exportExistsBadge.textContent = `Tồn tại: ${data.exists ? "Có" : "Chưa"}`;
     els.exportExistsBadge.className = `chip ${data.exists ? "ok" : "err"}`;
@@ -1821,9 +2376,359 @@ async function refreshStudioData() {
     loadPersistentMemory(),
     loadUserQuota(),
     restoreUserLocalFolder(),
+    loadLocalAiStatus(),
   ];
   if (hasPerm("users:manage")) tasks.push(loadAdminData());
   await Promise.all(tasks);
+}
+
+function buildMediaStreamUrl(filePath) {
+  return buildUrl(
+    `/api/media/stream?path=${encodeURIComponent(filePath)}&token=${encodeURIComponent(authToken)}`
+  );
+}
+
+async function loadLocalAiStatus() {
+  if (!els.claudeCliStatusBadge) return;
+  try {
+    const { data } = await apiFetch("/api/studio/ai-status");
+    const cli = data?.claude_cli || {};
+    localAiAssets = data?.assets || { bgm: [], fonts: [] };
+    renderQuickOpFields();
+    if (cli.ready) {
+      els.claudeCliStatusBadge.className = "status-pill status-pill-ok";
+      els.claudeCliStatusBadge.textContent = `● Sẵn sàng tự render (Claude Pro CLI)`;
+    } else if (data?.claude_api_configured) {
+      els.claudeCliStatusBadge.className = "status-pill status-pill-ok";
+      els.claudeCliStatusBadge.textContent = "● Sẵn sàng tự render (Claude API)";
+    } else if (data?.local_parser_ready !== false) {
+      els.claudeCliStatusBadge.className = "status-pill status-pill-ok";
+      els.claudeCliStatusBadge.textContent = "● Sẵn sàng tự động render (Chế độ Local)";
+    } else {
+      els.claudeCliStatusBadge.className = "status-pill status-pill-warn";
+      els.claudeCliStatusBadge.textContent = `○ ${cli.hint || "Chưa sẵn sàng"}`;
+    }
+  } catch (err) {
+    els.claudeCliStatusBadge.className = "status-pill status-pill-warn";
+    els.claudeCliStatusBadge.textContent = `○ Không kiểm tra được AI: ${err.message}`;
+  }
+}
+
+function renderStepsSummaryHtml(steps) {
+  if (!Array.isArray(steps) || !steps.length) return "";
+  const items = steps
+    .map((s, idx) => {
+      const op = escapeHtml(s.operation || "");
+      const params = escapeHtml(JSON.stringify(s.params || s.result || {}));
+      return `<li><strong>#${idx + 1} ${op}</strong>: <code>${params}</code></li>`;
+    })
+    .join("");
+  return `<ul>${items}</ul>`;
+}
+
+async function runAiPromptEdit(dryRun = false) {
+  const prompt = (els.aiPromptInput?.value || "").trim();
+  if (prompt.length < 2) {
+    showToast("Vui lòng nhập ý tưởng tạo video hoặc yêu cầu chỉnh sửa.", "warn");
+    els.aiPromptInput?.focus();
+    return null;
+  }
+
+  const profileName = els.studioPlanProfile?.value || selectedProfileName || "sample_viral_tiktok";
+  if (els.btnAiPromptRun) els.btnAiPromptRun.disabled = true;
+  if (els.btnAiPromptPlan) els.btnAiPromptPlan.disabled = true;
+  if (!dryRun) {
+    updateJobProgress(
+      true,
+      28,
+      activeVideoPath
+        ? "AI đang phân tích yêu cầu & tự render video..."
+        : "AI đang viết kịch bản & tự tạo video từ prompt..."
+    );
+  }
+  if (els.aiPromptResult) {
+    els.aiPromptResult.classList.remove("hidden");
+    els.aiPromptResult.textContent = dryRun
+      ? "AI đang phân tích yêu cầu và lập kế hoạch..."
+      : activeVideoPath
+        ? "AI đang lập kế hoạch & tự động render video cho bạn..."
+        : "AI đang tạo cảnh, ghép chuyển cảnh & nhạc nền thành video mới...";
+  }
+
+  try {
+    const { data } = await apiFetch(
+      "/api/studio/ai-edit",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          video_path: activeVideoPath || "",
+          prompt,
+          target_aspect_ratio: targetAspectRatio,
+          profile_name: profileName,
+          preview: Boolean(els.chkRoughcutPreview?.checked),
+          auto_export: false,
+          dry_run: dryRun,
+        }),
+      },
+      { timeoutMs: 300000 }
+    );
+
+    const assumptionsHtml =
+      Array.isArray(data.assumptions) && data.assumptions.length
+        ? `<div class="muted-sm" style="margin-top:4px;">Ghi chú: ${escapeHtml(data.assumptions.join("; "))}</div>`
+        : "";
+
+    if (data.status === "clarify" || data.status === "planned") {
+      if (els.aiPromptResult) {
+        els.aiPromptResult.innerHTML =
+          `<strong>${data.status === "clarify" ? "Cần làm rõ:" : "Kế hoạch dự kiến:"}</strong> ` +
+          `${escapeHtml(data.reply || "")}${assumptionsHtml}${renderStepsSummaryHtml(data.steps)}`;
+      }
+      showToast(data.status === "clarify" ? "AI cần bạn bổ sung thêm chi tiết." : "Đã lập kế hoạch xong.", "info");
+      return data;
+    }
+
+    updateJobProgress(true, 100, "AI đã render video hoàn tất!");
+
+    let linkHtml = "";
+    if (data.output_path) {
+      const dlUrl = buildMediaStreamUrl(data.output_path);
+      linkHtml = `<div><a class="result-link" href="${dlUrl}" target="_blank" rel="noopener">Mở / Tải file đầu ra</a></div>`;
+    }
+    if (data.srt_path) {
+      const srtUrl = buildMediaStreamUrl(data.srt_path);
+      linkHtml += `<div><a class="result-link" href="${srtUrl}" target="_blank" rel="noopener">Tải file phụ đề (.srt)</a></div>`;
+    }
+
+    const durInfo = data.final_info?.duration_sec
+      ? ` · ${data.final_info.duration_sec}s (${data.final_info.size_mb || 0} MB)`
+      : "";
+    if (els.aiPromptResult) {
+      els.aiPromptResult.innerHTML =
+        `<strong>Hoàn tất${escapeHtml(durInfo)}:</strong> ${escapeHtml(data.reply || "")}` +
+        `${assumptionsHtml}${renderStepsSummaryHtml(data.steps_executed)}${linkHtml}`;
+    }
+
+    if (data.plan) {
+      lastEditingPlan = data.plan;
+      selectedSegmentId = data.plan.segments?.[0]?.segment_id || null;
+      if (data.plan.segments?.[0]) inspectSegment(data.plan.segments[0]);
+      if (els.studioPlanSummary) {
+        els.studioPlanSummary.textContent =
+          `${data.plan.segments?.length || 0} phân đoạn • Thời lượng: ${data.plan.estimated_output_duration_sec || 0}s`;
+      }
+      renderTimeline();
+    }
+    if (data.qc_report) {
+      lastQcReport = data.qc_report;
+      renderQcReport(data.qc_report);
+    }
+
+    if (data.mode === "generate_video" && data.output_path) {
+      activeVideoPath = data.source_relative_path || data.output_path;
+      renderedVideoPath = data.output_path;
+      if (els.activeProjectBadge) {
+        els.activeProjectBadge.textContent = data.filename || mediaBasename(activeVideoPath);
+      }
+      if (els.btnViewRendered) els.btnViewRendered.disabled = false;
+      if (els.btnRunQc) els.btnRunQc.disabled = false;
+      if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
+      loadVideoIntoPlayer(activeVideoPath, "source");
+      await Promise.all([loadWorkspaceFiles({ autoSelectFirst: false }), loadVideoHistory(), loadUserQuota()]);
+      showToast("AI đã tạo xong video và nạp vào khung chỉnh sửa!", "ok");
+      return data;
+    }
+
+    if (data.is_video && data.output_path) {
+      renderedVideoPath = data.output_path;
+      if (els.btnViewRendered) els.btnViewRendered.disabled = false;
+      if (els.btnRunQc) els.btnRunQc.disabled = false;
+      if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
+      loadVideoIntoPlayer(data.output_path, "rendered");
+    }
+    await Promise.all([loadWorkspaceFiles({ autoSelectFirst: false }), loadVideoHistory(), loadUserQuota()]);
+    if (data.is_video && data.output_path && userLocalDirHandle && els.chkAutoSaveBrowserFolder?.checked) {
+      await saveArtifactToUserLocalFolder(data.output_path, null, lastQcReport);
+    }
+    showToast("AI đã dựng & render xong video!", "ok");
+    return data;
+  } catch (err) {
+    updateJobProgress(false);
+    if (els.aiPromptResult) {
+      els.aiPromptResult.classList.remove("hidden");
+      els.aiPromptResult.innerHTML = `<strong style="color:var(--err);">Lỗi:</strong> ${escapeHtml(err.message)}`;
+    }
+    showToast(`Lỗi AI Edit: ${err.message}`, "err");
+    return null;
+  } finally {
+    applyRbacUi();
+  }
+}
+
+function renderQuickOpFields() {
+  if (!els.quickOpSelect || !els.quickOpFields) return;
+  const op = els.quickOpSelect.value;
+  const bgmOptions = (localAiAssets.bgm || [])
+    .map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`)
+    .join("");
+
+  const templates = {
+    info: `<p class="muted-sm" style="margin:0;">Đọc độ dài, độ phân giải, fps và kênh audio của video đang chọn.</p>`,
+    cut: `
+      <div class="inline-2">
+        <label class="field-sm"><span>Bắt đầu (giây)</span><input id="qop-start" type="number" step="0.1" min="0" value="0" /></label>
+        <label class="field-sm"><span>Kết thúc (giây)</span><input id="qop-end" type="number" step="0.1" min="0" placeholder="Hết video" /></label>
+      </div>`,
+    speed: `<label class="field-sm"><span>Hệ số tốc độ (vd: 1.25 hoặc 0.75)</span><input id="qop-factor" type="number" step="0.05" min="0.1" value="1.25" /></label>`,
+    resize: `
+      <div class="inline-2">
+        <label class="field-sm"><span>Khung hình</span>
+          <select id="qop-preset">
+            <option value="9:16">9:16 (TikTok/Shorts)</option>
+            <option value="16:9">16:9 (YouTube)</option>
+            <option value="1:1">1:1 (Vuông)</option>
+            <option value="4:5">4:5 (Instagram)</option>
+            <option value="720p">720p</option>
+            <option value="1080p">1080p</option>
+          </select>
+        </label>
+        <label class="field-sm"><span>Chế độ</span>
+          <select id="qop-mode">
+            <option value="crop">crop (Cắt vừa khung)</option>
+            <option value="pad">pad (Thêm viền đen)</option>
+          </select>
+        </label>
+      </div>`,
+    text: `
+      <label class="field-sm"><span>Nội dung chữ</span><input id="qop-text" type="text" placeholder="vd: Mẹo dựng video cực nhanh" /></label>
+      <div class="inline-2">
+        <label class="field-sm"><span>Vị trí</span>
+          <select id="qop-position"><option value="bottom">Dưới</option><option value="center">Giữa</option><option value="top">Trên</option></select>
+        </label>
+        <label class="field-sm"><span>Cỡ chữ</span><input id="qop-size" type="number" min="12" max="120" value="44" /></label>
+      </div>`,
+    "remove-silence": `
+      <div class="inline-2">
+        <label class="field-sm"><span>Ngưỡng (dB)</span><input id="qop-noise" type="number" step="1" value="-30" /></label>
+        <label class="field-sm"><span>Lặng tối thiểu (s)</span><input id="qop-min-silence" type="number" step="0.1" value="0.6" /></label>
+      </div>`,
+    music: `
+      <label class="field-sm"><span>File nhạc nền (<code>assets/bgm/</code> hoặc đường dẫn)</span>
+        ${bgmOptions ? `<select id="qop-audio-select">${bgmOptions}</select>` : `<input id="qop-audio-input" type="text" placeholder="upbeat_starter_loop.wav" />`}
+      </label>
+      <label class="field-sm"><span>Âm lượng nhạc (0.05 – 1.0)</span><input id="qop-volume" type="number" step="0.05" min="0.02" max="1.0" value="0.2" /></label>`,
+    compress: `<label class="field-sm"><span>CRF (18 đẹp/nặng — 32 nhẹ)</span><input id="qop-crf" type="number" min="16" max="40" value="28" /></label>`,
+    audio: `<p class="muted-sm" style="margin:0;">Tách riêng âm thanh thành file <code>.mp3</code> trong thư mục xuất.</p>`,
+    frames: `<label class="field-sm"><span>Số khung hình / giây (FPS)</span><input id="qop-fps" type="number" step="0.5" min="0.1" value="1" /></label>`,
+    transcribe: `
+      <div class="inline-2">
+        <label class="field-sm"><span>Ngôn ngữ</span><input id="qop-lang" type="text" value="vi" placeholder="vi, en hoặc trống" /></label>
+        <label class="field-sm"><span>Model Whisper</span>
+          <select id="qop-model"><option value="small">small</option><option value="base">base</option><option value="medium">medium</option></select>
+        </label>
+      </div>`,
+    watermark: `
+      <label class="field-sm"><span>Tên/đường dẫn file logo (.png)</span><input id="qop-image" type="text" placeholder="vd: logo.png" /></label>
+      <div class="inline-2">
+        <label class="field-sm"><span>Vị trí</span>
+          <select id="qop-wm-pos"><option value="top-right">Trên phải</option><option value="top-left">Trên trái</option><option value="bottom-right">Dưới phải</option><option value="bottom-left">Dưới trái</option></select>
+        </label>
+        <label class="field-sm"><span>Tỉ lệ</span><input id="qop-wm-scale" type="number" step="0.05" value="0.15" /></label>
+      </div>`,
+    subtitles: `
+      <label class="field-sm"><span>File phụ đề (.srt trong thư mục output/input)</span><input id="qop-srt" type="text" placeholder="vd: sub.srt" /></label>
+      <label class="field-sm"><span>Cỡ chữ</span><input id="qop-sub-size" type="number" min="12" max="72" value="22" /></label>`,
+  };
+  els.quickOpFields.innerHTML = templates[op] || "";
+}
+
+function collectQuickOpParams(op) {
+  const val = (id) => document.getElementById(id)?.value ?? "";
+  if (op === "cut") {
+    const p = { start: Number(val("qop-start") || 0) };
+    const endRaw = val("qop-end").trim();
+    if (endRaw) p.end = Number(endRaw);
+    return p;
+  }
+  if (op === "speed") return { factor: Number(val("qop-factor") || 1.25) };
+  if (op === "resize") return { preset: val("qop-preset") || "9:16", mode: val("qop-mode") || "crop" };
+  if (op === "text") return { text: val("qop-text"), position: val("qop-position") || "bottom", size: Number(val("qop-size") || 44) };
+  if (op === "remove-silence") return { noise: Number(val("qop-noise") || -30), min_silence: Number(val("qop-min-silence") || 0.6) };
+  if (op === "music") {
+    const audio = val("qop-audio-select") || val("qop-audio-input");
+    return { audio, volume: Number(val("qop-volume") || 0.2) };
+  }
+  if (op === "compress") return { crf: Number(val("qop-crf") || 28) };
+  if (op === "frames") return { fps: Number(val("qop-fps") || 1) };
+  if (op === "transcribe") return { lang: val("qop-lang").trim() || null, model: val("qop-model") || "small" };
+  if (op === "watermark") return { image: val("qop-image").trim(), position: val("qop-wm-pos") || "top-right", scale: Number(val("qop-wm-scale") || 0.15) };
+  if (op === "subtitles") return { srt: val("qop-srt").trim(), size: Number(val("qop-sub-size") || 22) };
+  return {};
+}
+
+async function runQuickEdit() {
+  if (!activeVideoPath) {
+    showToast("Hãy chọn một video ở Thư viện trước.", "warn");
+    return;
+  }
+  const op = els.quickOpSelect?.value || "info";
+  const params = collectQuickOpParams(op);
+  if (els.btnRunQuickEdit) els.btnRunQuickEdit.disabled = true;
+  if (els.quickEditResult) {
+    els.quickEditResult.classList.remove("hidden");
+    els.quickEditResult.textContent = `Đang chạy thao tác '${op}'...`;
+  }
+
+  try {
+    const { data } = await apiFetch(
+      "/api/studio/quick-edit",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          operation: op,
+          video_path: activeVideoPath,
+          params,
+        }),
+      },
+      { timeoutMs: 300000 }
+    );
+
+    if (op === "info") {
+      if (els.quickEditResult) {
+        els.quickEditResult.innerHTML = `<pre style="margin:0;white-space:pre-wrap;">${escapeHtml(data.formatted_text || JSON.stringify(data, null, 2))}</pre>`;
+      }
+      return;
+    }
+
+    const r = data.result || {};
+    let html = `<strong>Xong (${escapeHtml(op)}):</strong> `;
+    if (op === "frames") {
+      html += `Đã trích ${escapeHtml(r.frame_count || 0)} khung hình vào <code>${escapeHtml(data.output_path)}</code>.`;
+    } else {
+      const dlUrl = data.output_path ? buildMediaStreamUrl(data.output_path) : "";
+      html += `<code>${escapeHtml(data.output_path || "")}</code>`;
+      if (r.duration_sec !== undefined) html += ` · ${escapeHtml(r.duration_sec)}s`;
+      if (r.removed_sec !== undefined) html += ` (bỏ ${escapeHtml(r.removed_sec)}s im lặng)`;
+      if (dlUrl) html += `<div><a class="result-link" href="${dlUrl}" target="_blank" rel="noopener">Mở / Tải file đầu ra</a></div>`;
+    }
+    if (els.quickEditResult) els.quickEditResult.innerHTML = html;
+
+    if (data.is_video && data.output_path) {
+      renderedVideoPath = data.output_path;
+      if (els.btnViewRendered) els.btnViewRendered.disabled = false;
+      loadVideoIntoPlayer(data.output_path, "rendered");
+    }
+    await loadWorkspaceFiles();
+    showToast(`Hoàn tất thao tác ${op}!`, "ok");
+  } catch (err) {
+    if (els.quickEditResult) {
+      els.quickEditResult.classList.remove("hidden");
+      els.quickEditResult.innerHTML = `<strong style="color:var(--err);">Lỗi:</strong> ${escapeHtml(err.message)}`;
+    }
+    showToast(`Lỗi Quick-Edit: ${err.message}`, "err");
+  } finally {
+    applyRbacUi();
+  }
 }
 
 async function bootstrapSession() {
@@ -1956,7 +2861,44 @@ function init() {
     });
   }
 
-  els.btnScanFiles?.addEventListener("click", loadWorkspaceFiles);
+  els.btnScanFiles?.addEventListener("click", () => loadWorkspaceFiles({ autoSelectFirst: false }));
+  els.btnStageDeleteVideo?.addEventListener("click", async () => {
+    const target = activeViewMode === "rendered" ? renderedVideoPath : activeVideoPath;
+    if (target) await deleteUserMediaFile(target);
+  });
+
+  els.btnAppDialogClose?.addEventListener("click", () => closeAppDialog(false));
+  els.btnAppDialogCancel?.addEventListener("click", () => closeAppDialog(false));
+  els.btnAppDialogConfirm?.addEventListener("click", () => closeAppDialog(true));
+  els.appDialogModal?.addEventListener("click", (e) => {
+    if (e.target === els.appDialogModal) closeAppDialog(false);
+  });
+
+  els.btnCloseExportModal?.addEventListener("click", closeExportModal);
+  els.btnCancelExportModal?.addEventListener("click", closeExportModal);
+  els.exportModal?.addEventListener("click", (e) => {
+    if (e.target === els.exportModal) closeExportModal();
+  });
+  els.btnExportModalPickFolder?.addEventListener("click", async () => {
+    await pickUserLocalFolder();
+    updateExportModalBadges();
+  });
+  els.btnExportModalBrowseServer?.addEventListener("click", async () => {
+    await browseServerExportDir();
+    if (els.chkExportUseServerDir) els.chkExportUseServerDir.checked = true;
+  });
+  els.btnExportModalConfirm?.addEventListener("click", confirmExportModal);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (els.appDialogModal && !els.appDialogModal.classList.contains("hidden")) {
+        closeAppDialog(false);
+      } else if (els.exportModal && !els.exportModal.classList.contains("hidden")) {
+        closeExportModal();
+      }
+    }
+  });
+
   els.btnStudioAnalyze?.addEventListener("click", runStudioAnalysis);
   els.btnStudioAnalyzeQuick?.addEventListener("click", runStudioAnalysis);
   els.btnReloadProfiles?.addEventListener("click", loadProfiles);
@@ -1971,8 +2913,8 @@ function init() {
   els.memoryPrefForm?.addEventListener("submit", handleAddMemoryPref);
   els.btnCreatePlan?.addEventListener("click", createEditingPlan);
   els.btnEstimateCost?.addEventListener("click", estimateProcessingCost);
-  els.btnRenderTop?.addEventListener("click", renderRoughCut);
-  els.btnRenderSide?.addEventListener("click", renderRoughCut);
+  els.btnRenderTop?.addEventListener("click", openExportModal);
+  els.btnRenderSide?.addEventListener("click", () => renderRoughCut());
   els.btnOneClickEdit?.addEventListener("click", () => runOneClickEdit(false));
   els.btnQuickPreview?.addEventListener("click", () => runOneClickEdit(true));
   els.btnMobileAiPill?.addEventListener("click", () => runOneClickEdit(false));
@@ -1987,6 +2929,26 @@ function init() {
   els.exportDirForm?.addEventListener("submit", saveExportDir);
   els.btnTestExport?.addEventListener("click", testWriteExportFile);
   els.btnReloadAdmin?.addEventListener("click", loadAdminData);
+  els.btnRefreshAiStatus?.addEventListener("click", loadLocalAiStatus);
+  els.btnAiPromptRun?.addEventListener("click", () => runAiPromptEdit(false));
+  els.btnAiPromptPlan?.addEventListener("click", () => runAiPromptEdit(true));
+  els.aiPromptInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      runAiPromptEdit(false);
+    }
+  });
+  els.quickOpSelect?.addEventListener("change", renderQuickOpFields);
+  els.btnRunQuickEdit?.addEventListener("click", runQuickEdit);
+  document.querySelectorAll("[data-ai-prompt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (els.aiPromptInput) {
+        els.aiPromptInput.value = btn.getAttribute("data-ai-prompt") || "";
+        els.aiPromptInput.focus();
+      }
+    });
+  });
+  renderQuickOpFields();
 
   bootstrapSession();
 }

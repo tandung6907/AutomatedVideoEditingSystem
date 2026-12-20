@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -38,8 +39,9 @@ def _execute_video_job(
     return cp.model_dump(mode="json")
 
 
+@lru_cache(maxsize=1)
 def register_tasks() -> tuple[Any, Any]:
-    """Register Celery tasks lazily when Celery worker boots."""
+    """Register Celery tasks once on the shared Celery app (web dispatcher + worker boot)."""
     celery_app = get_celery_app()
 
     @celery_app.task(

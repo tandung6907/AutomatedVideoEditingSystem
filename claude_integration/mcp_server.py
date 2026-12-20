@@ -13,6 +13,7 @@ from core.editing_planner import EditingPlanner
 from core.export_manager import ExportManager
 from core.job_manager import JobManager
 from core.quality_control import QualityControlEngine
+from core.quick_editor import QuickVideoEditor
 from core.style_learner import (
     StyleLearner,
     list_profiles as scan_profiles_dir,
@@ -40,6 +41,9 @@ def build_mcp_manifest() -> dict[str, list[str]]:
             "configure_export_dir",
             "run_batch_jobs",
             "get_job_status",
+            "quick_video_info",
+            "quick_edit_video",
+            "quick_extract_frames",
         ]
     }
 
@@ -58,6 +62,7 @@ class VideoEditorMCPToolbox:
         self.style_learner = StyleLearner(claude_client=self.claude_client, settings=self.settings)
         self.planner = EditingPlanner(claude_client=self.claude_client, settings=self.settings)
         self.editor = VideoEditor(settings=self.settings)
+        self.quick_editor = QuickVideoEditor(settings=self.settings)
         self.qc_engine = QualityControlEngine(settings=self.settings, analyzer=self.analyzer)
         self.job_manager = JobManager(
             jobs_dir=self.settings.memory_dir / "jobs",
@@ -272,6 +277,46 @@ class VideoEditorMCPToolbox:
         except Exception as exc:
             return self._safe_error(exc)
 
+    def quick_video_info(self, video_path: str) -> dict[str, Any]:
+        try:
+            return self.quick_editor.info(video_path)
+        except Exception as exc:
+            return self._safe_error(exc)
+
+    def quick_edit_video(
+        self,
+        operation: str,
+        input_path: str = "",
+        output_path: str = "",
+        params: dict[str, Any] | None = None,
+        inputs: list[str] | None = None,
+        overwrite: bool = False,
+    ) -> dict[str, Any]:
+        try:
+            return self.quick_editor.execute(
+                operation,
+                input_path=input_path,
+                output_path=output_path,
+                inputs=inputs,
+                params=params,
+                overwrite=overwrite,
+            )
+        except Exception as exc:
+            return self._safe_error(exc)
+
+    def quick_extract_frames(
+        self, video_path: str, output_dir: str = "", fps: float = 1.0
+    ) -> dict[str, Any]:
+        try:
+            target_dir = (
+                Path(output_dir)
+                if output_dir.strip()
+                else (self.settings.output_dir / "frames" / Path(video_path).stem)
+            )
+            return self.quick_editor.frames(video_path, target_dir, fps=fps)
+        except Exception as exc:
+            return self._safe_error(exc)
+
 
 def _instantiate_mcp_server(name: str) -> Any:
     """Instantiate MCPServer (mcp v2.x) with fallback to FastMCP (mcp v1.x)."""
@@ -334,7 +379,13 @@ def create_mcp_server(toolbox: VideoEditorMCPToolbox | None = None) -> Any:
         enable_asr: bool = True,
         use_claude: bool = True,
     ) -> dict[str, Any]:
-        """Create an adaptive Hook-Main-Ending EditingPlan for a new input video."""
+        """Create an adaptive Hook-Main-Ending EditingPlan for a new input video.
+
+        Without ANTHROPIC_API_KEY (e.g. Claude Pro used through Claude Code) the plan comes from
+        the built-in heuristic planner (planner_mode="heuristic_fallback"). The caller may review
+        and adjust the returned `plan` JSON (segment order, hook choice, highlight words,
+        transitions) and pass it to `render_video` as `plan_json`.
+        """
         return tb.plan_video_edit(
             input_video_path=input_video_path,
             profile_name=profile_name,
@@ -399,6 +450,52 @@ def create_mcp_server(toolbox: VideoEditorMCPToolbox | None = None) -> Any:
     def get_job_status(job_id: str = "") -> dict[str, Any]:
         """Inspect status and checkpoints for a specific job or recent jobs."""
         return tb.get_job_status(job_id=job_id)
+
+    @server.tool(name="quick_video_info")
+    def quick_video_info(video_path: str) -> dict[str, Any]:
+        """Inspect duration, size, video resolution/fps, and audio tracks via FFprobe/PyAV."""
+        return tb.quick_video_info(video_path=video_path)
+
+    @server.tool(name="quick_edit_video")
+    def quick_edit_video(
+        operation: str,
+        input_path: str = "",
+        output_path: str = "",
+        params: dict[str, Any] | None = None,
+        inputs: list[str] | None = None,
+        overwrite: bool = False,
+    ) -> dict[str, Any]:
+        """Run a free-form FFmpeg quick-edit operation from the `video-edit` skill.
+
+        Supported `operation` values and `params` keys:
+        - `cut`: {"start": 0.0, "end": 10.0}
+        - `concat`: pass `inputs=[clip1, clip2, ...]` (no `input_path` needed)
+        - `speed`: {"factor": 1.25}
+        - `resize`: {"preset": "9:16"|"16:9"|"1:1"|"4:5"|"720p"|"1080p", "width": int, "height": int, "mode": "crop"|"pad"}
+        - `text`: {"text": str, "position": "top"|"center"|"bottom", "size": 48, "color": "white", "font": str, "start": float, "end": float}
+        - `watermark`: {"image": str, "position": "top-left"|"top-right"|"bottom-left"|"bottom-right", "scale": 0.15, "opacity": 0.8}
+        - `music`: {"audio": str, "volume": 0.2}
+        - `remove-silence`: {"noise": -30.0, "min_silence": 0.6, "pad": 0.15}
+        - `subtitles`: {"srt": str, "size": 22}
+        - `compress`: {"crf": 28}
+        - `audio`: extract audio track (`.mp3`/`.wav`/`.aac`)
+        - `transcribe`: {"lang": "vi"|None, "model": "small"} -> writes `.srt`
+        """
+        return tb.quick_edit_video(
+            operation=operation,
+            input_path=input_path,
+            output_path=output_path,
+            params=params,
+            inputs=inputs,
+            overwrite=overwrite,
+        )
+
+    @server.tool(name="quick_extract_frames")
+    def quick_extract_frames(
+        video_path: str, output_dir: str = "", fps: float = 1.0
+    ) -> dict[str, Any]:
+        """Extract preview JPG frames from a video so Claude can visually verify overlays/crops."""
+        return tb.quick_extract_frames(video_path=video_path, output_dir=output_dir, fps=fps)
 
     return server
 

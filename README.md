@@ -9,7 +9,6 @@ Hệ thống tự động hóa dựng video chuyên nghiệp bằng **Python 3.1
 - **Đặc tả yêu cầu phần mềm (SRS):** [docs/SRS.md](./docs/SRS.md)
 - **Kế hoạch phân task 10 ngày (Checklist):** [docs/TASK_BREAKDOWN_10_DAYS.md](./docs/TASK_BREAKDOWN_10_DAYS.md)
 - **Hướng dẫn vận hành Claude Code:** [CLAUDE.md](./CLAUDE.md)
-- **Hướng dẫn deploy Cloud nhẹ (Render + Neon):** [docs/DEPLOY_RENDER_NEON.md](./docs/DEPLOY_RENDER_NEON.md)
 
 ---
 
@@ -22,8 +21,8 @@ Hệ thống tự động hóa dựng video chuyên nghiệp bằng **Python 3.1
   - `video_analyzer.py`, `style_learner.py`, `editing_planner.py`
   - `subtitle_engine.py`, `audio_engine.py`, `transition_engine.py`, `color_broll_engine.py`
   - `hardware_accel.py`, `video_editor.py`, `quality_control.py`, `auto_repair.py`
-  - `job_manager.py`, `performance.py`, `export_manager.py`
-- `claude_integration/` — `claude_client.py` (retry + usage tracking + key redaction) & `mcp_server.py` (10 MCP tools cho Claude Code).
+  - `job_manager.py`, `performance.py`, `export_manager.py`, `quick_editor.py`
+- `claude_integration/` — `claude_client.py` (Anthropic SDK), `local_cli_bridge.py` (cầu nối Claude Pro CLI `claude -p` cho Web local) & `mcp_server.py` (13 MCP tools cho Claude Code).
 - `profiles/` — Các Editing Profile 5 file (`sample_viral_tiktok/` mặc định).
 - `input/`, `output/`, `assets/` (`bgm/`, `sfx/`, `broll/`, `fonts/`), `memory/`, `templates/`.
 - `tests/` — Bộ kiểm thử tự động phân chia theo thư mục chức năng:
@@ -59,33 +58,26 @@ cp .env.example .env
 pip install -r requirements.txt
 ```
 
-> Lưu ý: Để chạy giao diện Web quản lý nhẹ trên Cloud (không cần AI/FFmpeg nặng), cài `pip install -r requirements-web.txt`.
-
-### Bước 2: Cấu hình `.env` quan trọng
-- `ANTHROPIC_API_KEY`: API Key Claude (nếu chưa có, hệ thống tự fallback sang Heuristic Planner).
+### Bước 2: Cấu hình `.env` & Đăng nhập Claude Pro (1 lần duy nhất)
+- `ANTHROPIC_API_KEY`: để trống khi dùng gói **Claude Pro** (hệ thống tự dùng **Claude CLI `claude -p`** trên máy cho lệnh tự do trên Web + **Heuristic Planner** cho Style-Profile, 0đ phí API).
+- `CLAUDE_CLI_ENABLED=true`: bật cầu nối **Trợ lý Claude Pro (Local)** ngay trong giao diện Web. Chạy `claude auth login` 1 lần trong terminal để đăng nhập tài khoản Claude Pro.
 - `USE_GPU`: `auto` (tự nhận `h264_nvenc` / `h264_videotoolbox` / `h264_qsv` / `h264_amf`, fallback CPU `libx264`), hoặc `false` để ép CPU.
 - `AUTO_EXPORT_DIR`: Đường dẫn thư mục trên máy tính nhận video thành phẩm `.mp4` + `.qc_report.json`.
 
-### Bước 3: Khởi động Web Studio & API Docs
+### Bước 3: Khởi động Web Studio Local (`http://127.0.0.1:8000`)
 ```powershell
 python main.py
 ```
-- **VideoAI Studio (FE):** `http://127.0.0.1:8000`
+- **VideoAI Studio (FE):** `http://127.0.0.1:8000` (tích hợp sẵn **Trợ lý Claude Pro (Local)** + **Edit Nhanh 14 lệnh `video-edit`** — không cần mở song song Claude Desktop)
 - **Swagger API Docs (BE):** `http://127.0.0.1:8000/docs`
 
-### Bước 4: Cấu hình Claude Code MCP Server
-Thêm cấu hình sau vào file MCP config của Claude Code (`claude_desktop_config.json` hoặc `.mcp.json`):
-```json
-{
-  "mcpServers": {
-    "video-ai-editor": {
-      "command": "python",
-      "args": ["-m", "claude_integration.mcp_server"],
-      "cwd": "D:/Project/AutomatedVideoEditingSystem"
-    }
-  }
-}
-```
+### Bước 4: Hoặc điều khiển qua Claude Code / Claude Desktop (tùy chọn)
+
+Gói **Claude Pro không kèm Claude API** (API tính phí riêng qua Claude Console), nhưng **có Claude Code** và **Claude Desktop tab `</>`**:
+
+1. Mở terminal tại `D:\Project\AutomatedVideoEditingSystem` chạy `claude auth login` (1 lần), hoặc mở thư mục dự án trong Claude Desktop tab `</>`.
+2. File `.mcp.json` ở thư mục gốc đã khai báo sẵn MCP server `video-ai-editor` (13 tools) và skill `.claude/skills/video-edit/` (14 lệnh FFmpeg).
+3. Ra lệnh bằng tiếng Việt, ví dụ: *"Cắt bỏ đoạn im lặng, chép lời tiếng Việt rồi đổi sang 9:16"* hoặc *"Dựng video input/abc.mp4 theo profile sample_viral_tiktok, tỷ lệ 9:16, xuất final"*.
 
 ### Bước 5: Chạy toàn bộ kiểm thử tự động
 ```powershell

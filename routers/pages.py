@@ -51,10 +51,7 @@ def _render_frontend_html(ctx: AppContext, default_view: str) -> HTMLResponse:
         "python_pid": os.getpid(),
         "default_view": default_view,
         "auth_required": True,
-        "show_demo_admin_hint": (
-            ctx.settings.default_admin_password == "Admin@123"
-            and not os.getenv("RENDER", "").strip()
-        ),
+        "show_demo_admin_hint": ctx.settings.default_admin_password == "Admin@123",
         "health": _build_health(ctx).model_dump(mode="json"),
         "roles_meta": {
             "roles": ROLE_DESCRIPTIONS,
@@ -129,7 +126,9 @@ def get_system_architecture(
         ("memory/memory_store.py", "Ready", "Persistent Memory (Preferences, Runs & Assets)"),
         ("core/editing_planner.py", "Ready", "Lập EditingPlan thích ứng (Hook-Main-Ending)"),
         ("core/video_editor.py", "Ready", "Rough-cut, xóa lặng & Smart Reframe 9:16/16:9/1:1"),
+        ("core/quick_editor.py", "Ready", "Engine 14 thao tác FFmpeg nhanh cho Skill & Web Quick-Edit"),
         ("claude_integration/claude_client.py", "Ready", "Claude API client với retry & JSON parsing"),
+        ("claude_integration/local_cli_bridge.py", "Ready", "Cầu nối Claude Pro CLI (claude -p) chạy local cho Web"),
         ("core/subtitle_engine.py", "Day 6", "ASR & phụ đề động highlight từ khóa"),
         ("core/audio_engine.py", "Day 6", "BGM, SFX, Audio Ducking & Beat Sync"),
         ("core/transition_engine.py", "Day 6", "Chuyển cảnh, zoom & camera motion"),

@@ -6,6 +6,9 @@ services:
     environment:
       - API_HOST=0.0.0.0
       - API_PORT=8000
+      # Bắt buộc đặt trong file .env cạnh docker-compose.yml (không dùng giá trị mặc định công khai)
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      - DEFAULT_ADMIN_PASSWORD=${DEFAULT_ADMIN_PASSWORD:?Set DEFAULT_ADMIN_PASSWORD in .env}
       - DATABASE_URL=postgresql+psycopg://framemint:framemint@postgres:5432/framemint
       - REDIS_URL=redis://redis:6379/0
       - QUEUE_BACKEND=celery
@@ -25,8 +28,9 @@ services:
 
   worker:
     build: .
-    command: celery -A worker.celery_app:get_celery_app worker --loglevel=info --concurrency=2
+    command: celery -A worker.worker_entry worker --loglevel=info --concurrency=2
     environment:
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
       - DATABASE_URL=postgresql+psycopg://framemint:framemint@postgres:5432/framemint
       - REDIS_URL=redis://redis:6379/0
       - QUEUE_BACKEND=celery

@@ -23,7 +23,10 @@ class Settings(BaseSettings):
     )
 
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
-    claude_model: str = Field(default="claude-sonnet-4-20250514", alias="CLAUDE_MODEL")
+    claude_model: str = Field(default="claude-sonnet-5-5", alias="CLAUDE_MODEL")
+    claude_cli_enabled: bool = Field(default=True, alias="CLAUDE_CLI_ENABLED")
+    claude_cli_bin: str = Field(default="claude", alias="CLAUDE_CLI_BIN")
+    claude_cli_timeout_sec: int = Field(default=120, alias="CLAUDE_CLI_TIMEOUT_SEC")
     whisper_model: str = Field(default="base", alias="WHISPER_MODEL")
     whisper_device: str = Field(default="auto", alias="WHISPER_DEVICE")
     use_gpu: str = Field(default="auto", alias="USE_GPU")
