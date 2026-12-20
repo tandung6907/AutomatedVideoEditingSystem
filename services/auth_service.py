@@ -309,6 +309,8 @@ class AuthService:
                     )
 
             target.is_active = is_active
+            if not is_active:
+                target.token_version = int(getattr(target, "token_version", 1) or 1) + 1
             action_label = "mở khóa" if is_active else "khóa"
             self.db.log_activity(
                 session,
@@ -320,6 +322,22 @@ class AuthService:
             updated = user_to_public_dict(target)
 
         return {"status": "updated", "user": updated}
+
+    def revoke_user_tokens(self, current_user: UserModel) -> dict[str, Any]:
+        """Increment token_version to immediately invalidate all existing JWTs for this user."""
+        with self.db.session_scope() as session:
+            target = session.get(UserModel, current_user.id)
+            if target is None:
+                raise ServiceError(404, "Tài khoản không tồn tại.")
+            target.token_version = int(getattr(target, "token_version", 1) or 1) + 1
+            self.db.log_activity(
+                session,
+                target.id,
+                target.username,
+                "auth_logout",
+                "Đăng xuất & thu hồi toàn bộ phiên JWT cũ.",
+            )
+        return {"status": "logged_out", "message": "Đã đăng xuất và thu hồi phiên đăng nhập."}
 
     def get_audit_logs(self, limit: int = 50) -> dict[str, Any]:
         safe_limit = max(1, min(limit, 200))

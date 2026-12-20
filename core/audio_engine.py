@@ -153,12 +153,12 @@ class AudioEngine:
         extra_inputs: list[Path] = []
         sfx_used: list[dict[str, Any]] = []
 
-        # loudnorm internally upsamples to 192 kHz; resample back to a fixed rate so that
-        # asplit/sidechaincompress/amix negotiate formats reliably on every FFmpeg build
-        # (FFmpeg 6.x otherwise produces an empty audio stream).
+        # loudnorm internally upsamples to 192 kHz; normalize sample format, sample rate,
+        # and stereo channel layout so mono voice + stereo BGM/SFX never fail in
+        # sidechaincompress or amix on any FFmpeg build.
+        a_norm_fmt = f"aresample={_MIX_SAMPLE_RATE},aformat=sample_fmts=fltp:sample_rates={_MIX_SAMPLE_RATE}:channel_layouts=stereo"
         parts.append(
-            f"{voice_label}loudnorm=I={target_lufs:.1f}:TP=-1.5:LRA=11,"
-            f"aresample={_MIX_SAMPLE_RATE}[v_norm]"
+            f"{voice_label}loudnorm=I={target_lufs:.1f}:TP=-1.5:LRA=11,{a_norm_fmt}[v_norm]"
         )
         mix_labels: list[str] = []
 
@@ -176,7 +176,7 @@ class AudioEngine:
             parts.append(
                 f"[{bgm_input_idx}:a]aloop=loop=-1:size=2000000000,"
                 f"atrim=start=0:end={dur:.3f},asetpts=PTS-STARTPTS,"
-                f"volume={bgm_vol_db:.2f}dB,aresample={_MIX_SAMPLE_RATE}[bgm_base]"
+                f"volume={bgm_vol_db:.2f}dB,{a_norm_fmt}[bgm_base]"
             )
 
             duck_cfg = rules.ducking if isinstance(rules.ducking, dict) else {}
@@ -215,8 +215,8 @@ class AudioEngine:
             lbl = f"[sfx_{idx_sfx}]"
             parts.append(
                 f"[{sfx_input_idx}:a]atrim=start=0:end={max(0.1, dur - ts_sec):.3f},"
-                f"asetpts=PTS-STARTPTS,adelay={delay_ms}|{delay_ms},volume={vol_db:.2f}dB,"
-                f"aresample={_MIX_SAMPLE_RATE}{lbl}"
+                f"asetpts=PTS-STARTPTS,adelay={delay_ms}:all=1,volume={vol_db:.2f}dB,"
+                f"{a_norm_fmt}{lbl}"
             )
             mix_labels.append(lbl)
             sfx_used.append({"path": str(resolved_sfx), "timestamp_sec": round(ts_sec, 3)})

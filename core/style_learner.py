@@ -236,19 +236,39 @@ def list_profile_backups(profiles_dir: Path, profile_name: str) -> list[str]:
 
 
 def rollback_profile(profiles_dir: Path, profile_name: str, backup_name: str) -> Path:
-    """Restore a saved backup snapshot into profiles/<profile_name>/."""
+    """Restore a saved backup snapshot into profiles/<profile_name>/ safely & atomically."""
     safe_name = Path(profile_name).name
     safe_backup = Path(backup_name).name
-    backup_dir = profiles_dir / "_backups" / safe_backup
+    if not safe_backup.startswith(f"{safe_name}_"):
+        raise ValueError(
+            f"Bản backup '{safe_backup}' không thuộc về profile '{safe_name}'."
+        )
+    backups_root = profiles_dir / "_backups"
+    backup_dir = backups_root / safe_backup
     if not backup_dir.is_dir():
         raise ProfileNotFoundError(f"Không tìm thấy bản backup: {safe_backup}")
 
+    # Validate backup integrity BEFORE touching the live profile directory
+    load_profile(backups_root, safe_backup)
+
     target_dir = profiles_dir / safe_name
-    if target_dir.exists():
-        shutil.rmtree(target_dir)
-    shutil.copytree(backup_dir, target_dir)
-    # Validate restored files
-    load_profile(profiles_dir, safe_name)
+    staging_dir = profiles_dir / f".{safe_name}.rollback_tmp"
+    prev_dir = profiles_dir / f".{safe_name}.rollback_prev"
+    shutil.rmtree(staging_dir, ignore_errors=True)
+    shutil.rmtree(prev_dir, ignore_errors=True)
+
+    try:
+        shutil.copytree(backup_dir, staging_dir)
+        if target_dir.exists():
+            target_dir.rename(prev_dir)
+        staging_dir.rename(target_dir)
+        shutil.rmtree(prev_dir, ignore_errors=True)
+    except Exception:
+        if not target_dir.exists() and prev_dir.exists():
+            prev_dir.rename(target_dir)
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
+
     logger.info("Rolled back profile '%s' from backup '%s'", safe_name, safe_backup)
     return target_dir
 

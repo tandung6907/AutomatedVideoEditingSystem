@@ -82,6 +82,12 @@ def _detect_cut_params(prompt_folded: str, duration_sec: float) -> dict[str, Any
         start_val = _parse_time_token(range_match.group(1))
         end_val = _parse_time_token(range_match.group(2))
         if start_val is not None and end_val is not None and end_val > start_val:
+            if duration_sec > 0.5:
+                if start_val >= duration_sec:
+                    return None
+                end_val = min(end_val, duration_sec)
+                if end_val <= start_val:
+                    return None
             return {"start": round(start_val, 2), "end": round(end_val, 2)}
 
     drop_start = re.search(
@@ -90,7 +96,7 @@ def _detect_cut_params(prompt_folded: str, duration_sec: float) -> dict[str, Any
     )
     if drop_start:
         sec = _parse_time_token(drop_start.group(1))
-        if sec is not None and sec > 0:
+        if sec is not None and sec > 0 and (duration_sec <= 0.5 or sec < duration_sec - 0.1):
             return {"start": round(sec, 2), "end": None}
 
     drop_end = re.search(
@@ -115,18 +121,33 @@ def _detect_cut_params(prompt_folded: str, duration_sec: float) -> dict[str, Any
 
 
 def _detect_speed_params(prompt_folded: str) -> dict[str, Any] | None:
-    """Detect playback speed adjustment."""
-    has_speed_intent = any(
-        k in prompt_folded for k in ("toc do", "speed", "nhanh", "cham", "tua", "slow")
-    )
+    """Detect playback speed adjustment.
+
+    Bare words like 'nhanh'/'chậm' are too common in Vietnamese (vd. 'làm nhanh')
+    so they only count when paired with speed-specific phrasing.
+    """
     x_match = re.search(r"\b(\d+(?:\.\d+)?)\s*x\b", prompt_folded)
     if x_match:
         factor = max(0.25, min(4.0, float(x_match.group(1))))
         if abs(factor - 1.0) > 0.01:
             return {"factor": round(factor, 2)}
 
+    has_speed_intent = any(
+        k in prompt_folded
+        for k in (
+            "toc do",
+            "speed",
+            "tang toc",
+            "giam toc",
+            "tua nhanh",
+            "tua cham",
+            "slow motion",
+            "slow-mo",
+            "cham lai",
+        )
+    )
     if has_speed_intent:
-        if any(k in prompt_folded for k in ("cham", "slow")):
+        if any(k in prompt_folded for k in ("cham", "slow", "giam toc")):
             return {"factor": 0.75}
         return {"factor": 1.25}
     return None
@@ -139,16 +160,15 @@ def _detect_text_params(raw_prompt: str, prompt_folded: str) -> dict[str, Any] |
     if quote_match:
         text_val = quote_match.group(1).strip()
     else:
-        after_kw = re.search(
-            r"(?:chen chu|them chu|ghi chu|tieu de|add text|overlay text)\s+(.+)$",
-            prompt_folded,
+        raw_kw = re.search(
+            r"(?:chèn\s*chữ|chen\s*chu|thêm\s*chữ|them\s*chu|ghi\s*chữ|ghi\s*chu|tiêu\s*đề|tieu\s*de|add\s*text|overlay\s*text)\s+(.+)$",
+            raw_prompt,
+            flags=re.IGNORECASE,
         )
-        if after_kw:
-            # Slice corresponding tail from original prompt to preserve Vietnamese accents/casing
-            idx = after_kw.start(1)
-            tail = raw_prompt[idx:].strip() if idx < len(raw_prompt) else after_kw.group(1).strip()
+        if raw_kw:
+            tail = raw_kw.group(1).strip()
             tail = re.split(
-                r"\s*(?:,|o tren|o giua|o duoi|ben tren|ben duoi|mau |co chu|font )\s*",
+                r"\s*(?:,|(?:ở|o)\s*(?:trên|tren|giữa|giua|dưới|duoi)|(?:bên|ben|phía|phia)\s*(?:trên|tren|dưới|duoi)|(?:màu|mau)\s+|(?:cỡ\s*chữ|co\s*chu)\s*|font\s+)\s*",
                 tail,
                 maxsplit=1,
                 flags=re.IGNORECASE,

@@ -120,6 +120,14 @@ def get_me(current_user: UserModel = Depends(get_current_user)) -> UserPublic:
     return UserPublic(**user_to_public_dict(current_user))
 
 
+@router.post("/api/auth/logout")
+def logout_user(
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(get_current_user),
+) -> dict[str, Any]:
+    return ctx.auth_service.revoke_user_tokens(current_user)
+
+
 @router.get("/api/legal/terms")
 def get_legal_terms() -> dict[str, Any]:
     return {

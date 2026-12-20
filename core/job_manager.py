@@ -172,6 +172,27 @@ class JobManager:
             return load_profile(self.profiles_dir, profile_name)
         return load_profile(self.settings.profiles_dir, profile_name)
 
+    def cancel_job(self, job_id: str, reason: str = "Người dùng đã hủy tác vụ.") -> JobCheckpoint:
+        """Mark a pending or running job as cancelled so worker stops at the next checkpoint."""
+        cp = self.load_job(job_id)
+        if cp.status in ("completed", "failed", "cancelled"):
+            return cp
+        cp = cp.model_copy(
+            update={
+                "status": "cancelled",
+                "current_stage": None,
+                "error_message": reason,
+            }
+        )
+        self.save_checkpoint(cp)
+        return cp
+
+    def _is_cancelled(self, job_id: str) -> bool:
+        try:
+            return self.load_job(job_id).status == "cancelled"
+        except FileNotFoundError:
+            return False
+
     def run_job(
         self,
         job_id: str,
@@ -183,7 +204,11 @@ class JobManager:
         raise_on_error: bool = True,
     ) -> JobCheckpoint:
         """Run or resume a job stage-by-stage, skipping already-completed stages."""
+        import time
+
         cp = self.load_job(job_id)
+        if cp.status == "cancelled":
+            return cp
         cp = cp.model_copy(
             update={
                 "status": "running",
@@ -205,9 +230,12 @@ class JobManager:
         qc_obj: QualityReport | None = None
         remapped_words: list[dict[str, Any]] = []
         expected_dur: float | None = None
+        timings: dict[str, float] = dict(cp.stage_timings_sec or {})
 
         try:
             # Stage 1: Analyze
+            if self._is_cancelled(job_id):
+                return self.load_job(job_id)
             if "analyze" in cp.completed_stages and self._artifact_exists_for_stage(cp, "analyze"):
                 analysis_obj = VideoAnalysisResult.model_validate_json(
                     Path(cp.analysis_path).read_text(encoding="utf-8")
@@ -215,7 +243,9 @@ class JobManager:
             else:
                 cp = cp.model_copy(update={"current_stage": "analyze", "progress_percent": 15})
                 self.save_checkpoint(cp)
+                t0 = time.perf_counter()
                 analysis_obj = self.video_analyzer.analyze(input_path, enable_asr=enable_asr)
+                timings["analyze"] = round(time.perf_counter() - t0, 3)
                 analysis_file = artifacts_dir / "analysis.json"
                 analysis_file.write_text(analysis_obj.model_dump_json(indent=2), encoding="utf-8")
                 completed = list(dict.fromkeys([*cp.completed_stages, "analyze"]))
@@ -224,6 +254,7 @@ class JobManager:
                         "analysis_path": str(analysis_file),
                         "completed_stages": completed,
                         "progress_percent": 25,
+                        "stage_timings_sec": dict(timings),
                     }
                 )
                 self.save_checkpoint(cp)
@@ -233,12 +264,15 @@ class JobManager:
                 return cp
 
             # Stage 2: Plan
+            if self._is_cancelled(job_id):
+                return self.load_job(job_id)
             if "plan" in cp.completed_stages and self._artifact_exists_for_stage(cp, "plan"):
                 plan_obj = EditingPlan.model_validate_json(Path(cp.plan_path).read_text(encoding="utf-8"))
             else:
                 cp = cp.model_copy(update={"current_stage": "plan", "progress_percent": 35})
                 self.save_checkpoint(cp)
                 assert analysis_obj is not None
+                t0 = time.perf_counter()
                 plan_obj = self.editing_planner.create_plan(
                     job_id=cp.job_id,
                     input_video_path=input_path,
@@ -247,6 +281,7 @@ class JobManager:
                     target_aspect_ratio=cp.target_aspect_ratio,
                     use_claude=use_claude,
                 )
+                timings["plan"] = round(time.perf_counter() - t0, 3)
                 plan_file = artifacts_dir / "plan.json"
                 plan_file.write_text(plan_obj.model_dump_json(indent=2), encoding="utf-8")
                 completed = list(dict.fromkeys([*cp.completed_stages, "plan"]))
@@ -255,6 +290,7 @@ class JobManager:
                         "plan_path": str(plan_file),
                         "completed_stages": completed,
                         "progress_percent": 45,
+                        "stage_timings_sec": dict(timings),
                     }
                 )
                 self.save_checkpoint(cp)
@@ -264,6 +300,8 @@ class JobManager:
                 return cp
 
             # Stage 3 + Stage 4: Render & QC (with optional Safe Auto-Repair)
+            if self._is_cancelled(job_id):
+                return self.load_job(job_id)
             assert plan_obj is not None
             render_done = "render" in cp.completed_stages and self._artifact_exists_for_stage(cp, "render")
             qc_done = "qc" in cp.completed_stages and self._artifact_exists_for_stage(cp, "qc")
@@ -297,6 +335,7 @@ class JobManager:
             else:
                 cp = cp.model_copy(update={"current_stage": "render", "progress_percent": 60})
                 self.save_checkpoint(cp)
+                t_render = time.perf_counter()
 
                 ratio_slug = cp.target_aspect_ratio.replace(":", "x")
                 mode_tag = "preview" if cp.preview else "final"
@@ -315,7 +354,18 @@ class JobManager:
                     )
                     artifact = outcome.rendered_artifact
                     qc_obj = outcome.quality_report
+                    timings["render_and_qc"] = round(time.perf_counter() - t_render, 3)
                 else:
+                    last_reported = {"pct": 45}
+
+                    def _on_render_progress(render_pct: int) -> None:
+                        mapped = 45 + int((max(0, min(100, render_pct)) / 100.0) * 43)
+                        if mapped >= last_reported["pct"] + 5:
+                            last_reported["pct"] = mapped
+                            nonlocal cp
+                            cp = cp.model_copy(update={"progress_percent": mapped})
+                            self.save_checkpoint(cp)
+
                     artifact = self.video_editor.render_full(
                         plan_obj,
                         profile,
@@ -324,7 +374,9 @@ class JobManager:
                         preview=cp.preview,
                         overrides=RenderOverrides(),
                         keep_subtitle_file=True,
+                        progress_callback=_on_render_progress,
                     )
+                    timings["render"] = round(time.perf_counter() - t_render, 3)
                     remapped_words = artifact.remapped_words
                     expected_dur = artifact.expected_duration_sec
                     completed_render = list(dict.fromkeys([*cp.completed_stages, "render"]))
@@ -336,6 +388,7 @@ class JobManager:
                             else None,
                             "completed_stages": completed_render,
                             "current_stage": "qc",
+                            "stage_timings_sec": dict(timings),
                         }
                     )
                     self.save_checkpoint(cp)
@@ -345,6 +398,7 @@ class JobManager:
                         self.save_checkpoint(cp)
                         return cp
 
+                    t_qc = time.perf_counter()
                     qc_obj = self.qc_engine.inspect(
                         artifact.output_path,
                         plan=plan_obj,
@@ -354,6 +408,7 @@ class JobManager:
                         subtitle_rules=profile.subtitle_rules,
                         expected_duration_sec=expected_dur,
                     )
+                    timings["qc"] = round(time.perf_counter() - t_qc, 3)
 
                 qc_file = artifacts_dir / "qc_report.json"
                 qc_file.write_text(qc_obj.model_dump_json(indent=2), encoding="utf-8")
@@ -369,6 +424,7 @@ class JobManager:
                         "qc_score": qc_obj.score,
                         "completed_stages": completed_both,
                         "progress_percent": 92,
+                        "stage_timings_sec": dict(timings),
                         "metrics": {
                             "encoder_used": artifact.encoder_used,
                             "is_gpu": artifact.is_gpu,
@@ -387,17 +443,22 @@ class JobManager:
                 return cp
 
             # Stage 5: Auto-Export
+            if self._is_cancelled(job_id):
+                return self.load_job(job_id)
             if cp.auto_export and cp.rendered_path:
                 if not ("export" in cp.completed_stages and self._artifact_exists_for_stage(cp, "export")):
                     cp = cp.model_copy(update={"current_stage": "export", "progress_percent": 96})
                     self.save_checkpoint(cp)
+                    t_exp = time.perf_counter()
                     exp_video, exp_qc = self.export_manager.export_with_qc_report(
                         Path(cp.rendered_path),
                         qc_report=qc_obj,
                     )
+                    timings["export"] = round(time.perf_counter() - t_exp, 3)
                     completed = list(dict.fromkeys([*cp.completed_stages, "export"]))
                     cp = cp.model_copy(
                         update={
+                            "stage_timings_sec": dict(timings),
                             "exported_path": str(exp_video),
                             "qc_report_path": str(exp_qc) if exp_qc else cp.qc_report_path,
                             "completed_stages": completed,

@@ -25,6 +25,10 @@ services:
     volumes:
       - ./profiles:/app/profiles
       - ./assets:/app/assets
+      - media_input:/app/input
+      - media_output:/app/output
+      - media_memory:/app/memory
+      - media_data:/app/data
 
   worker:
     build: .
@@ -47,6 +51,10 @@ services:
     volumes:
       - ./profiles:/app/profiles
       - ./assets:/app/assets
+      - media_input:/app/input
+      - media_output:/app/output
+      - media_memory:/app/memory
+      - media_data:/app/data
 
   postgres:
     image: postgres:16-alpine
@@ -75,3 +83,7 @@ services:
 volumes:
   pg_data:
   minio_data:
+  media_input:
+  media_output:
+  media_memory:
+  media_data:

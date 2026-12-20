@@ -58,7 +58,8 @@ class JobService:
         self.quality_control = quality_control
         self.quota_manager = quota_manager or QuotaManager(db=db, settings=settings)
         self.email_service = email_service or EmailService(settings=settings)
-        self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="vaie-job")
+        max_workers = max(1, int(getattr(settings, "job_max_workers", 2) or 2))
+        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="vaie-job")
         self._db_lock = threading.Lock()
 
     def manager_for_user(self, current_user: UserModel) -> JobManager:
@@ -191,6 +192,11 @@ class JobService:
                         "enable_asr": enable_asr,
                         "use_claude": use_claude,
                         "auto_repair": auto_repair,
+                        "user_id": user_id,
+                        "username": username,
+                        "user_email": user_email,
+                        "full_name": full_name,
+                        "title_prefix": title_prefix,
                     }
                 )
                 return
@@ -435,3 +441,25 @@ class JobService:
                     f"Resume job '{job_id}' -> {updated.status}.",
                 )
         return updated.model_dump(mode="json")
+
+    def cancel_job(self, job_id: str, current_user: UserModel) -> dict[str, Any]:
+        """Cancel a pending or running job belonging to the current user."""
+        mgr = self.manager_for_user(current_user)
+        try:
+            updated = mgr.cancel_job(job_id)
+        except FileNotFoundError as exc:
+            raise ServiceError(404, str(exc)) from exc
+        with self._db_lock:
+            with self.db.session_scope() as session:
+                self.db.log_activity(
+                    session,
+                    current_user.id,
+                    current_user.username,
+                    "job_cancel",
+                    f"Hủy job '{job_id}' -> {updated.status}.",
+                )
+        return updated.model_dump(mode="json")
+
+    def shutdown(self, wait: bool = False) -> None:
+        """Gracefully shut down the local background worker pool."""
+        self._executor.shutdown(wait=wait, cancel_futures=True)

@@ -134,6 +134,9 @@ def test_local_prompt_parser_operations_and_style_pipeline() -> None:
     assert p_drop["steps"][1] == {"operation": "speed", "params": {"factor": 1.5}}
     assert p_drop["steps"][2] == {"operation": "resize", "params": {"preset": "1:1", "mode": "pad"}}
 
+    p_no_false_speed = parse_prompt_locally("Cắt từ 1s đến 4s rồi đổi sang 9:16 cho đăng TikTok nhanh", info)
+    assert "speed" not in [s["operation"] for s in p_no_false_speed["steps"]]
+
     p_text = parse_prompt_locally("Chèn chữ 'Mẹo hay hôm nay' ở trên màu vàng", info)
     assert p_text["steps"][0]["operation"] == "text"
     assert p_text["steps"][0]["params"]["text"] == "Mẹo hay hôm nay"

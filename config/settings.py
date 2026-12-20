@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     )
 
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
-    claude_model: str = Field(default="claude-sonnet-5-5", alias="CLAUDE_MODEL")
+    claude_model: str = Field(default="claude-sonnet-4-20250514", alias="CLAUDE_MODEL")
     claude_cli_enabled: bool = Field(default=True, alias="CLAUDE_CLI_ENABLED")
     claude_cli_bin: str = Field(default="claude", alias="CLAUDE_CLI_BIN")
     claude_cli_timeout_sec: int = Field(default=120, alias="CLAUDE_CLI_TIMEOUT_SEC")
@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     # Distributed Queue, Object Storage, Quotas & Observability
     queue_backend: str = Field(default="local", alias="QUEUE_BACKEND")
     redis_url: str = Field(default="", alias="REDIS_URL")
+    job_max_workers: int = Field(default=2, alias="JOB_MAX_WORKERS")
     max_concurrent_jobs_per_user: int = Field(default=2, alias="MAX_CONCURRENT_JOBS_PER_USER")
     storage_backend: str = Field(default="local", alias="STORAGE_BACKEND")
     s3_endpoint_url: str = Field(default="", alias="S3_ENDPOINT_URL")

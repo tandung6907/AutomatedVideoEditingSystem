@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
-from typing import Any, Iterator
+from typing import Any, AsyncIterator
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from models import UserModel
@@ -15,6 +16,11 @@ from schemas.editing import OneClickEditRequest
 from schemas.jobs import BatchRunRequest
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
+
+_SSE_TERMINAL_STATES = ("completed", "failed", "cancelled")
+_SSE_POLL_INTERVAL_SEC = 0.5
+_SSE_HEARTBEAT_INTERVAL_SEC = 15.0
+_SSE_MAX_DURATION_SEC = 3600.0
 
 
 @router.get("")
@@ -35,27 +41,49 @@ def get_job_endpoint(
 
 
 @router.get("/{job_id}/events")
-def stream_job_progress_sse(
+async def stream_job_progress_sse(
     job_id: str,
+    request: Request,
     ctx: AppContext = Depends(get_ctx),
     current_user: UserModel = Depends(require_permission("dashboard:view")),
 ) -> StreamingResponse:
-    """Stream real-time Server-Sent Events (SSE) for a job's progress until completion."""
+    """Stream real-time Server-Sent Events (SSE) asynchronously with heartbeats until completion."""
     # Validate job exists and belongs to current_user upfront
     initial = ctx.job_service.get_job(job_id, current_user)
 
-    def _event_stream() -> Iterator[str]:
-        yield f"data: {json.dumps(initial, ensure_ascii=False)}\n\n"
-        if initial.get("status") in ("completed", "failed"):
+    async def _event_stream() -> AsyncIterator[str]:
+        last_payload = json.dumps(initial, ensure_ascii=False)
+        yield f"data: {last_payload}\n\n"
+        if initial.get("status") in _SSE_TERMINAL_STATES:
             return
-        for _ in range(240):
-            time.sleep(0.5)
+
+        started = time.monotonic()
+        last_emit = started
+        while (time.monotonic() - started) < _SSE_MAX_DURATION_SEC:
+            if await request.is_disconnected():
+                return
+            await asyncio.sleep(_SSE_POLL_INTERVAL_SEC)
             state = ctx.job_service.get_job(job_id, current_user)
-            yield f"data: {json.dumps(state, ensure_ascii=False)}\n\n"
-            if state.get("status") in ("completed", "failed"):
+            encoded = json.dumps(state, ensure_ascii=False)
+            now = time.monotonic()
+            if encoded != last_payload:
+                last_payload = encoded
+                last_emit = now
+                yield f"data: {encoded}\n\n"
+            elif (now - last_emit) >= _SSE_HEARTBEAT_INTERVAL_SEC:
+                last_emit = now
+                yield ": keep-alive\n\n"
+            if state.get("status") in _SSE_TERMINAL_STATES:
                 return
 
-    return StreamingResponse(_event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/one-click-async", status_code=202)
@@ -92,3 +120,12 @@ def resume_job_endpoint(
     current_user: UserModel = Depends(require_permission("export:test")),
 ) -> dict[str, Any]:
     return ctx.job_service.resume_job(job_id, current_user)
+
+
+@router.post("/{job_id}/cancel")
+def cancel_job_endpoint(
+    job_id: str,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.job_service.cancel_job(job_id, current_user)

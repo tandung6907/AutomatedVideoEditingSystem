@@ -171,33 +171,40 @@ class VideoEditor:
         src_width: int | None = None,
         src_height: int | None = None,
     ) -> tuple[int, int, int, int]:
-        """Compute subject-centered FFmpeg crop box (crop_w, crop_h, crop_x, crop_y)."""
-        cv2 = _require_dep("cv2", "compute_smart_crop_box")
-        np = _require_dep("numpy", "compute_smart_crop_box")
-        frames: list[np.ndarray] = []
-        cap = cv2.VideoCapture(str(video_path))
-        try:
-            if cap.isOpened():
-                if src_width is None or src_height is None:
-                    src_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or target_w)
-                    src_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or target_h)
+        """Compute subject-centered FFmpeg crop box (crop_w, crop_h, crop_x, crop_y).
 
-                sample_times = np.linspace(
-                    max(0.0, start_sec),
-                    max(start_sec + 0.05, end_sec - 0.05),
-                    num=4,
-                )
-                for t_sec in sample_times:
-                    cap.set(cv2.CAP_PROP_POS_MSEC, float(t_sec) * 1000.0)
-                    ret, frame = cap.read()
-                    if ret and frame is not None:
-                        frames.append(frame)
-        finally:
-            cap.release()
+        Falls back cleanly to geometric center crop when OpenCV/NumPy are unavailable
+        or frames cannot be decoded.
+        """
+        frames: list[Any] = []
+        try:
+            cv2 = _require_dep("cv2", "compute_smart_crop_box")
+            np = _require_dep("numpy", "compute_smart_crop_box")
+            cap = cv2.VideoCapture(str(video_path))
+            try:
+                if cap.isOpened():
+                    if src_width is None or src_height is None:
+                        src_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or target_w)
+                        src_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or target_h)
+
+                    sample_times = np.linspace(
+                        max(0.0, start_sec),
+                        max(start_sec + 0.05, end_sec - 0.05),
+                        num=4,
+                    )
+                    for t_sec in sample_times:
+                        cap.set(cv2.CAP_PROP_POS_MSEC, float(t_sec) * 1000.0)
+                        ret, frame = cap.read()
+                        if ret and frame is not None:
+                            frames.append(frame)
+            finally:
+                cap.release()
+        except Exception as exc:
+            logger.debug("Smart crop saliency unavailable (%s); using center crop fallback.", exc)
 
         w = int(src_width or target_w)
         h = int(src_height or target_h)
-        cx, cy = _compute_saliency_center(frames, w, h)
+        cx, cy = _compute_saliency_center(frames, w, h) if frames else (w / 2.0, h / 2.0)
 
         target_ratio = float(target_w) / float(max(1, target_h))
         src_ratio = float(w) / float(max(1, h))
@@ -244,10 +251,16 @@ class VideoEditor:
         filter_parts: list[str] = []
         concat_inputs: list[str] = []
 
+        src_dur = float(meta.duration_sec or 0.0)
         for idx, seg in enumerate(plan.segments):
             s_t = max(0.0, float(seg.start_sec))
             e_t = max(s_t + 0.1, float(seg.end_sec))
-            dur = e_t - s_t
+            if src_dur > 0.2:
+                s_t = min(s_t, max(0.0, src_dur - 0.1))
+                e_t = min(e_t, src_dur)
+                if e_t <= s_t:
+                    e_t = min(src_dur, s_t + 0.1)
+            dur = max(0.05, e_t - s_t)
 
             cw, ch, cx, cy = self.compute_smart_crop_box(
                 input_path,
@@ -308,6 +321,58 @@ class VideoEditor:
         logger.info("Rough-cut render complete: %s (%d bytes)", dest, dest.stat().st_size)
         return dest
 
+    def _exec_ffmpeg(
+        self,
+        cmd: list[str],
+        *,
+        expected_duration_sec: float = 0.0,
+        progress_callback: Any | None = None,
+        timeout: int = 600,
+    ) -> tuple[int, str]:
+        if progress_callback is None or expected_duration_sec <= 0.0:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+            return proc.returncode, proc.stderr or ""
+
+        prog_cmd = [cmd[0], "-nostats", "-progress", "pipe:1", *cmd[1:]]
+        proc = subprocess.Popen(
+            prog_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        last_pct = -1
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                key, _, val = line.strip().partition("=")
+                if key in ("out_time_us", "out_time_ms"):
+                    try:
+                        out_sec = float(val) / 1_000_000.0
+                        pct = min(99, max(0, int((out_sec / expected_duration_sec) * 100)))
+                        if pct != last_pct:
+                            last_pct = pct
+                            progress_callback(pct)
+                    except ValueError:
+                        pass
+                elif key == "progress" and val == "end" and last_pct < 100:
+                    last_pct = 100
+                    progress_callback(100)
+            _, stderr = proc.communicate(timeout=timeout)
+            return int(proc.returncode or 0), stderr or ""
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
+
     def _run_ffmpeg_encode(
         self,
         *,
@@ -319,9 +384,23 @@ class VideoEditor:
         tmp_dest: Path,
         dest: Path,
         preview: bool,
+        expected_duration_sec: float = 0.0,
+        progress_callback: Any | None = None,
     ) -> EncoderSelection:
+        filter_script_path: Path | None = None
+        if len(filter_complex) > 12000:
+            fd, script_name = tempfile.mkstemp(prefix="vaie_fc_", suffix=".txt")
+            os.close(fd)
+            filter_script_path = Path(script_name)
+            filter_script_path.write_text(filter_complex, encoding="utf-8")
+
         def _build_cmd(enc: EncoderSelection) -> list[str]:
-            cmd = [ffmpeg_bin, "-y", *input_args, "-filter_complex", filter_complex, "-map", "[outv]"]
+            fc_args = (
+                ["-filter_complex_script", str(filter_script_path)]
+                if filter_script_path is not None
+                else ["-filter_complex", filter_complex]
+            )
+            cmd = [ffmpeg_bin, "-y", *input_args, *fc_args, "-map", "[outv]"]
             if has_audio:
                 cmd.extend(["-map", "[outa]", "-c:a", "aac", "-b:a", "128k"])
             else:
@@ -331,17 +410,25 @@ class VideoEditor:
 
         active_encoder = encoder
         try:
-            proc = subprocess.run(_build_cmd(active_encoder), capture_output=True, text=True, timeout=600)
-            if proc.returncode != 0 and active_encoder.is_gpu:
+            rc, stderr_text = self._exec_ffmpeg(
+                _build_cmd(active_encoder),
+                expected_duration_sec=expected_duration_sec,
+                progress_callback=progress_callback,
+            )
+            if rc != 0 and active_encoder.is_gpu:
                 logger.warning("GPU encoder '%s' failed; retrying with CPU libx264.", active_encoder.codec)
                 if tmp_dest.exists():
                     tmp_dest.unlink(missing_ok=True)
                 active_encoder = detect_video_encoder(ffmpeg_bin, "cpu", preview=preview)
-                proc = subprocess.run(_build_cmd(active_encoder), capture_output=True, text=True, timeout=600)
+                rc, stderr_text = self._exec_ffmpeg(
+                    _build_cmd(active_encoder),
+                    expected_duration_sec=expected_duration_sec,
+                    progress_callback=progress_callback,
+                )
 
-            if proc.returncode != 0:
-                stderr_tail = "\n".join((proc.stderr or "").splitlines()[-25:])
-                raise RuntimeError(f"FFmpeg render failed (code {proc.returncode}): {stderr_tail}")
+            if rc != 0:
+                stderr_tail = "\n".join(stderr_text.splitlines()[-25:])
+                raise RuntimeError(f"FFmpeg render failed (code {rc}): {stderr_tail}")
 
             os.replace(tmp_dest, dest)
             return active_encoder
@@ -349,6 +436,9 @@ class VideoEditor:
             if tmp_dest.exists():
                 tmp_dest.unlink(missing_ok=True)
             raise
+        finally:
+            if filter_script_path is not None:
+                filter_script_path.unlink(missing_ok=True)
 
     @staticmethod
     def _extract_raw_words(analysis: VideoAnalysisResult | dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -373,6 +463,7 @@ class VideoEditor:
         overrides: RenderOverrides | None = None,
         bgm_path: Path | None = None,
         keep_subtitle_file: bool = False,
+        progress_callback: Any | None = None,
     ) -> FullRenderArtifact:
         """Execute full single-pass FFmpeg render (cuts + reframe + transitions + color + B-roll + ASS + ducked audio)."""
         input_path = Path(plan.input_video_path)
@@ -397,10 +488,16 @@ class VideoEditor:
         requested_transitions: list[str] = []
         speech_wps_list: list[float] = []
 
+        src_dur = float(meta.duration_sec or 0.0)
         for idx, seg in enumerate(plan.segments):
             s_t = max(0.0, float(seg.start_sec))
             e_t = max(s_t + 0.15, float(seg.end_sec))
-            dur = e_t - s_t
+            if src_dur > 0.2:
+                s_t = min(s_t, max(0.0, src_dur - 0.15))
+                e_t = min(e_t, src_dur)
+                if e_t <= s_t:
+                    e_t = min(src_dur, s_t + 0.15)
+            dur = max(0.05, e_t - s_t)
             durations_sec.append(dur)
             requested_transitions.append(seg.transition_in if opts.enable_transitions else "hard_cut")
             speech_wps_list.append(float(seg.speech_wps or 0.0))
@@ -538,6 +635,7 @@ class VideoEditor:
             # 5) Audio mixing, BGM ducking, SFX & Limiter
             audio_plan = AudioFilterPlan()
             audio_start_idx = 1 + len(broll_res.extra_inputs)
+            mapped_audio = False
             if has_audio and trans_res.audio_output_label:
                 if opts.enable_audio_mix:
                     resolved_bgm = self.audio_engine.resolve_bgm_file(
@@ -562,9 +660,13 @@ class VideoEditor:
                         enable_limiter=opts.enable_limiter,
                         output_label="[outa]",
                     )
-                    filter_parts.append(audio_plan.filter_complex)
+                    if (audio_plan.filter_complex or "").strip():
+                        filter_parts.append(audio_plan.filter_complex)
+                    else:
+                        filter_parts.append(f"{trans_res.audio_output_label}anull[outa]")
                 else:
                     filter_parts.append(f"{trans_res.audio_output_label}anull[outa]")
+                mapped_audio = True
 
             filter_complex = ";".join(filter_parts)
 
@@ -595,11 +697,13 @@ class VideoEditor:
                 ffmpeg_bin=ffmpeg_bin,
                 input_args=input_args,
                 filter_complex=filter_complex,
-                has_audio=has_audio,
+                has_audio=mapped_audio,
                 encoder=encoder,
                 tmp_dest=tmp_dest,
                 dest=dest,
                 preview=preview,
+                expected_duration_sec=trans_res.total_duration_sec,
+                progress_callback=progress_callback,
             )
 
             return FullRenderArtifact(

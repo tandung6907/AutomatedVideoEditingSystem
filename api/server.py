@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import logging
 import sys
 import uuid
@@ -92,7 +93,7 @@ def create_app() -> FastAPI:
     quota_manager = QuotaManager(db=db, settings=settings)
     storage_service = StorageService(settings=settings)
     memory_store = MemoryStore(memory_dir=settings.memory_dir, assets_dir=settings.assets_dir)
-    rate_limiter = RateLimiter()
+    rate_limiter = RateLimiter(redis_url=settings.redis_url)
     video_analyzer = VideoAnalyzer(settings=settings)
     style_learner = StyleLearner(claude_client=claude_client, settings=settings)
     editing_planner = EditingPlanner(claude_client=claude_client, settings=settings)
@@ -129,6 +130,7 @@ def create_app() -> FastAPI:
         editing_planner=editing_planner,
         video_editor=video_editor,
         quality_control=quality_control,
+        quota_manager=quota_manager,
     )
     job_service = JobService(
         settings=settings,
@@ -144,10 +146,18 @@ def create_app() -> FastAPI:
         email_service=email_service,
     )
 
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            job_service.shutdown(wait=False)
+
     app = FastAPI(
         title="Framemint — AI Video Editing Automation API",
         version="2.3.0",
         description="Multi-user Production FastAPI Backend cho Framemint.",
+        lifespan=_lifespan,
     )
     app.state.db = db
     app.state.ctx = AppContext(

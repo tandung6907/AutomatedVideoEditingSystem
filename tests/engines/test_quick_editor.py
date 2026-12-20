@@ -199,6 +199,10 @@ def test_quick_editor_all_video_transforms(tmp_path: Path) -> None:
     pad_res = editor.resize(av_clip, pad_out, width=640, height=640, mode="pad")
     assert pad_res["width"] == 640 and pad_res["height"] == 640
 
+    odd_out = tmp_path / "out_odd.mp4"
+    odd_res = editor.resize(av_clip, odd_out, width=641, height=361, mode="pad")
+    assert odd_res["width"] % 2 == 0 and odd_res["height"] % 2 == 0
+
     # 6. text (Vietnamese UTF-8 + timed interval)
     text_out = tmp_path / "out_text.mp4"
     editor.text(

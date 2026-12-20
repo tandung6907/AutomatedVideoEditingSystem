@@ -88,6 +88,7 @@ class DatabaseManager:
             ("verification_expires_at", dt_type),
             ("terms_accepted", f"BOOLEAN NOT NULL DEFAULT {bool_true}"),
             ("terms_accepted_at", dt_type),
+            ("token_version", "INTEGER NOT NULL DEFAULT 1"),
         ]
         with self.engine.begin() as conn:
             for col_name, ddl in additions:

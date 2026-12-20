@@ -152,7 +152,8 @@ class ColorBrollEngine:
             next_v = output_label if is_last else f"[vb_{i}]"
 
             parts.append(
-                f"[{cur_idx}:v]trim=start=0:end={dur_sec:.3f},setpts=PTS-STARTPTS+{start_sec:.3f}/TB,"
+                f"[{cur_idx}:v]tpad=stop_mode=clone:stop_duration={dur_sec:.3f},"
+                f"trim=start=0:end={dur_sec:.3f},setpts=PTS-STARTPTS+{start_sec:.3f}/TB,"
                 f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
                 f"crop={target_w}:{target_h},fps={safe_fps:.2f},format=yuv420p,setsar=1{br_label}"
             )

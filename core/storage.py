@@ -121,6 +121,15 @@ class StorageService:
         client.upload_file(str(local_path), self.settings.s3_bucket.strip(), object_key)
         return f"s3://{self.settings.s3_bucket.strip()}/{object_key}"
 
+    def download_file(self, object_key: str, local_path: Path) -> Path:
+        """Download an object from S3/R2/MinIO to a local path (no-op when local backend)."""
+        if not self.is_s3_enabled:
+            return local_path
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        client = self._get_client()
+        client.download_file(self.settings.s3_bucket.strip(), object_key, str(local_path))
+        return local_path
+
     def delete_object(self, object_key: str) -> bool:
         if not self.is_s3_enabled:
             return False

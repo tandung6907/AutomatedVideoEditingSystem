@@ -81,6 +81,13 @@ def _authenticate_token(token_str: str, ctx: AppContext) -> UserModel:
             status_code=403,
             detail="Tài khoản của bạn đã bị khóa bởi Quản trị viên.",
         )
+    token_ver = payload.get("ver")
+    current_ver = int(getattr(user, "token_version", 1) or 1)
+    if token_ver is not None and int(token_ver) != current_ver:
+        raise HTTPException(
+            status_code=401,
+            detail="Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.",
+        )
     return user
 
 

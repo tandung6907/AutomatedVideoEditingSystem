@@ -17,7 +17,7 @@ class JobCheckpoint(BaseModel):
     input_video_path: str
     profile_name: str
     target_aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
-    status: Literal["pending", "running", "completed", "failed"] = "pending"
+    status: Literal["pending", "running", "completed", "failed", "cancelled"] = "pending"
     progress_percent: int = Field(default=0, ge=0, le=100)
     current_stage: JobStageName | None = None
     completed_stages: list[JobStageName] = Field(default_factory=list)
@@ -33,6 +33,7 @@ class JobCheckpoint(BaseModel):
     qc_score: float | None = None
     preview: bool = False
     auto_export: bool = True
+    stage_timings_sec: dict[str, float] = Field(default_factory=dict)
     metrics: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime

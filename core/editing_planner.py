@@ -498,8 +498,22 @@ class EditingPlanner:
             if e - s < 0.15:
                 continue
 
-            # Ensure exact source slice isn't duplicated/overlapping another kept segment
-            if any(not (e <= u_s + 0.01 or s >= u_e - 0.01) for u_s, u_e in used_ranges):
+            # Resolve overlaps against already-kept source slices: trim minor boundary
+            # overlaps (e.g. from word-boundary padding) instead of dropping the whole segment.
+            for u_s, u_e in used_ranges:
+                if e <= u_s + 0.01 or s >= u_e - 0.01:
+                    continue
+                if s >= u_s and e <= u_e:
+                    s = e
+                    break
+                if s < u_e <= e and (u_e - s) <= max(0.35, (e - s) * 0.4):
+                    s = round(u_e, 3)
+                elif s <= u_s < e and (e - u_s) <= max(0.35, (e - s) * 0.4):
+                    e = round(u_s, 3)
+                else:
+                    s = e
+                    break
+            if e - s < 0.15:
                 continue
             used_ranges.append((s, e))
 

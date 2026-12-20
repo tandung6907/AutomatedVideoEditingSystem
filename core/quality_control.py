@@ -306,61 +306,77 @@ class QualityControlEngine:
             )
         )
 
-        # 5. Corrupted or black frames check (OpenCV lazy import)
-        cv2 = _require_dep("cv2", "QualityControlEngine.inspect")
-        np = _require_dep("numpy", "QualityControlEngine.inspect")
-        cap = cv2.VideoCapture(str(path))
+        # 5. Corrupted or black frames check (OpenCV lazy import with metadata fallback)
         decoded_frames = 0
         black_frames = 0
         frame_means: list[float] = []
+        cv_available = True
         try:
-            if cap.isOpened():
-                total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-                if total_frames > 0:
-                    indices = sorted(
-                        {int(i) for i in np.linspace(0, max(0, total_frames - 1), num=min(24, max(1, total_frames)))}
-                    )
-                    for idx_pos, frame_idx in enumerate(indices):
-                        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-                        ret, frame = cap.read()
-                        if not ret or frame is None:
-                            continue
-                        decoded_frames += 1
-                        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                        mean_v = float(np.mean(gray))
-                        std_v = float(np.std(gray))
-                        frame_means.append(mean_v)
-                        # Ignore very first/last boundary frames for intentional fades
-                        is_edge = len(indices) >= 5 and idx_pos in (0, len(indices) - 1)
-                        if not is_edge and mean_v < 8.0 and std_v < 4.0:
-                            black_frames += 1
-                else:
-                    for _ in range(12):
-                        ret, frame = cap.read()
-                        if not ret or frame is None:
-                            break
-                        decoded_frames += 1
-                        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                        mean_v = float(np.mean(gray))
-                        std_v = float(np.std(gray))
-                        frame_means.append(mean_v)
-                        if mean_v < 8.0 and std_v < 4.0:
-                            black_frames += 1
-        finally:
-            cap.release()
+            cv2 = _require_dep("cv2", "QualityControlEngine.inspect")
+            np = _require_dep("numpy", "QualityControlEngine.inspect")
+        except RuntimeError:
+            cv_available = False
 
-        black_ratio = (black_frames / decoded_frames) if decoded_frames > 0 else 1.0
-        metrics["decoded_sample_frames"] = decoded_frames
-        metrics["black_frame_ratio"] = round(black_ratio, 3)
-        frames_ok = decoded_frames > 0 and black_ratio <= 0.30
-        if decoded_frames == 0:
-            frames_detail = "Không giải mã được frame hình nào (file video có thể bị hỏng)."
-            suggestions.append("Render lại video nguồn vì luồng video bị lỗi decode.")
-        elif black_ratio > 0.30:
-            frames_detail = f"Phát hiện tỷ lệ khung hình đen bất thường ({black_ratio:.0%})."
-            suggestions.append("Kiểm tra mốc trim hoặc filter brightness/eq gây tối khung hình.")
+        if cv_available:
+            cap = cv2.VideoCapture(str(path))
+            try:
+                if cap.isOpened():
+                    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                    if total_frames > 0:
+                        indices = sorted(
+                            {int(i) for i in np.linspace(0, max(0, total_frames - 1), num=min(24, max(1, total_frames)))}
+                        )
+                        for idx_pos, frame_idx in enumerate(indices):
+                            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+                            ret, frame = cap.read()
+                            if not ret or frame is None:
+                                continue
+                            decoded_frames += 1
+                            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                            mean_v = float(np.mean(gray))
+                            std_v = float(np.std(gray))
+                            frame_means.append(mean_v)
+                            # Ignore very first/last boundary frames for intentional fades
+                            is_edge = len(indices) >= 5 and idx_pos in (0, len(indices) - 1)
+                            if not is_edge and mean_v < 8.0 and std_v < 4.0:
+                                black_frames += 1
+                    else:
+                        for _ in range(12):
+                            ret, frame = cap.read()
+                            if not ret or frame is None:
+                                break
+                            decoded_frames += 1
+                            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                            mean_v = float(np.mean(gray))
+                            std_v = float(np.std(gray))
+                            frame_means.append(mean_v)
+                            if mean_v < 8.0 and std_v < 4.0:
+                                black_frames += 1
+            finally:
+                cap.release()
+
+            black_ratio = (black_frames / decoded_frames) if decoded_frames > 0 else 1.0
+            metrics["decoded_sample_frames"] = decoded_frames
+            metrics["black_frame_ratio"] = round(black_ratio, 3)
+            frames_ok = decoded_frames > 0 and black_ratio <= 0.30
+            if decoded_frames == 0:
+                frames_detail = "Không giải mã được frame hình nào (file video có thể bị hỏng)."
+                suggestions.append("Render lại video nguồn vì luồng video bị lỗi decode.")
+            elif black_ratio > 0.30:
+                frames_detail = f"Phát hiện tỷ lệ khung hình đen bất thường ({black_ratio:.0%})."
+                suggestions.append("Kiểm tra mốc trim hoặc filter brightness/eq gây tối khung hình.")
+            else:
+                frames_detail = f"Giải mã ổn định ({decoded_frames} frame mẫu, black_ratio={black_ratio:.0%})."
         else:
-            frames_detail = f"Giải mã ổn định ({decoded_frames} frame mẫu, black_ratio={black_ratio:.0%})."
+            black_ratio = 0.0
+            metrics["decoded_sample_frames"] = 0
+            metrics["black_frame_ratio"] = 0.0
+            frames_ok = meta.width >= 64 and meta.height >= 64 and meta.duration_sec >= 0.2
+            frames_detail = (
+                "OpenCV không khả dụng — xác nhận luồng video hợp lệ qua metadata."
+                if frames_ok
+                else "Metadata video không hợp lệ (độ phân giải hoặc thời lượng quá nhỏ)."
+            )
         checks.append(
             QualityCheckItem(
                 name="corrupted_or_black_frames",

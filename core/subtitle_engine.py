@@ -37,6 +37,8 @@ def escape_ffmpeg_filter_path(path: Path) -> str:
         .replace("'", r"\'")
         .replace("[", r"\[")
         .replace("]", r"\]")
+        .replace(",", r"\,")
+        .replace(";", r"\;")
     )
     return escaped
 

@@ -248,7 +248,10 @@ const els = {
   toastContainer: document.getElementById("toast-container"),
 };
 
+const _utils = typeof window !== "undefined" && window.FramemintUtils ? window.FramemintUtils : null;
+
 function escapeHtml(value) {
+  if (_utils) return _utils.escapeHtml(value);
   return String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -258,6 +261,7 @@ function escapeHtml(value) {
 }
 
 function formatBytes(bytes) {
+  if (_utils) return _utils.formatBytes(bytes);
   const num = Number(bytes || 0);
   if (num < 1024) return `${num} B`;
   if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
@@ -265,6 +269,7 @@ function formatBytes(bytes) {
 }
 
 function formatTime(sec) {
+  if (_utils) return _utils.formatTime(sec);
   const s = Math.max(0, Number(sec || 0));
   const mins = Math.floor(s / 60);
   const rem = (s % 60).toFixed(1).padStart(4, "0");
@@ -272,6 +277,7 @@ function formatTime(sec) {
 }
 
 function formatClockShort(sec) {
+  if (_utils) return _utils.formatClockShort(sec);
   const s = Math.max(0, Math.floor(Number(sec || 0)));
   const mins = Math.floor(s / 60);
   const rem = s % 60;
@@ -688,6 +694,13 @@ function enterDashboard(user) {
 }
 
 function logoutToAuth(reason = "") {
+  const previousToken = authToken;
+  if (previousToken && !reason) {
+    fetch(buildUrl("/api/auth/logout"), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${previousToken}` },
+    }).catch(() => {});
+  }
   currentUser = null;
   setAuthToken("");
   els.accountPopover?.classList.add("hidden");
@@ -1111,27 +1124,37 @@ function renderTimeline() {
     analysis?.metadata?.duration_sec || plan?.structure_summary?.source_duration_sec || 0
   );
   const silences = analysis?.audio?.silence_intervals || [];
-  if (totalDur > 0 && silences.length && els.timelineTrackAudio) {
-    els.timelineTrackAudio.innerHTML = silences
-      .map((s) => {
-        const leftPct = Math.min(100, (s.start_sec / totalDur) * 100);
-        const widthPct = Math.max(1.2, ((s.end_sec - s.start_sec) / totalDur) * 100);
-        return `<div class="tl-silence-gap" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;" title="Khoảng lặng ${s.start_sec.toFixed(2)}s - ${s.end_sec.toFixed(2)}s"></div>`;
-      })
-      .join("");
+  if (els.timelineTrackAudio) {
+    els.timelineTrackAudio.innerHTML =
+      totalDur > 0 && silences.length
+        ? silences
+            .map((s) => {
+              const leftPct = Math.min(100, (s.start_sec / totalDur) * 100);
+              const widthPct = Math.max(1.2, ((s.end_sec - s.start_sec) / totalDur) * 100);
+              return `<div class="tl-silence-gap" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;" title="Khoảng lặng ${s.start_sec.toFixed(2)}s - ${s.end_sec.toFixed(2)}s"></div>`;
+            })
+            .join("")
+        : "";
   }
 
   const scenes = analysis?.editing?.scenes || [];
-  if (totalDur > 0 && scenes.length && els.timelineTrackScenes) {
-    els.timelineTrackScenes.innerHTML = scenes
-      .map((sc) => {
-        const pct = Math.max(4, (sc.duration_sec / totalDur) * 100);
-        return `<div class="tl-scene-block" style="width:${pct.toFixed(2)}%;" title="Cảnh #${sc.index}: ${sc.start_sec}s → ${sc.end_sec}s">Cảnh #${sc.index}</div>`;
-      })
-      .join("");
+  if (els.timelineTrackScenes) {
+    els.timelineTrackScenes.innerHTML =
+      totalDur > 0 && scenes.length
+        ? scenes
+            .map((sc) => {
+              const pct = Math.max(4, (sc.duration_sec / totalDur) * 100);
+              return `<div class="tl-scene-block" style="width:${pct.toFixed(2)}%;" title="Cảnh #${sc.index}: ${sc.start_sec}s → ${sc.end_sec}s">Cảnh #${sc.index}</div>`;
+            })
+            .join("")
+        : "";
   }
 
-  if (!plan || !plan.segments?.length || !els.timelineTrackSegments) return;
+  if (!els.timelineTrackSegments) return;
+  if (!plan || !plan.segments?.length) {
+    els.timelineTrackSegments.innerHTML = "";
+    return;
+  }
 
   const keptTotal = Math.max(0.1, Number(plan.estimated_output_duration_sec || 1));
   els.timelineTrackSegments.innerHTML = plan.segments
@@ -1166,16 +1189,80 @@ function renderTimeline() {
 function inspectSegment(seg) {
   if (!els.segmentInspector) return;
   const kw = (seg.highlight_words || []).join(", ") || "Không có";
+  const transitions = ["hard_cut", "zoom_punch", "crossfade", "whip_pan", "flash", "dissolve"];
+  const transOpts = transitions
+    .map(
+      (t) =>
+        `<option value="${t}" ${seg.transition_in === t ? "selected" : ""}>${t}</option>`
+    )
+    .join("");
   els.segmentInspector.innerHTML = `
     <div class="glance-list">
       <div class="glance-row"><span>Phân đoạn</span><strong>#${seg.segment_id} (${escapeHtml(seg.role.toUpperCase())})</strong></div>
-      <div class="glance-row"><span>Thời gian</span><strong>${seg.start_sec.toFixed(2)}s → ${seg.end_sec.toFixed(2)}s</strong></div>
-      <div class="glance-row"><span>Zoom</span><strong>${seg.zoom_scale.toFixed(2)}x</strong></div>
-      <div class="glance-row"><span>Chuyển cảnh</span><strong>${escapeHtml(seg.transition_in)}</strong></div>
+      <div class="glance-row">
+        <span>Bắt đầu (s)</span>
+        <input type="number" step="0.1" min="0" class="seg-edit-start" value="${Number(seg.start_sec).toFixed(2)}" style="width:82px;text-align:right;" />
+      </div>
+      <div class="glance-row">
+        <span>Kết thúc (s)</span>
+        <input type="number" step="0.1" min="0.1" class="seg-edit-end" value="${Number(seg.end_sec).toFixed(2)}" style="width:82px;text-align:right;" />
+      </div>
+      <div class="glance-row">
+        <span>Zoom (x)</span>
+        <input type="number" step="0.05" min="1.0" max="2.5" class="seg-edit-zoom" value="${Number(seg.zoom_scale).toFixed(2)}" style="width:82px;text-align:right;" />
+      </div>
+      <div class="glance-row">
+        <span>Chuyển cảnh</span>
+        <select class="seg-edit-trans">${transOpts}</select>
+      </div>
       <div class="glance-row"><span>Từ khóa nhấn</span><strong>${escapeHtml(kw)}</strong></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <button type="button" class="btn btn-outline btn-xs btn-seg-apply">Áp dụng</button>
+      <button type="button" class="btn btn-outline btn-xs btn-seg-delete">Xóa đoạn</button>
     </div>
     <p class="muted-sm" style="margin-top:8px;">${escapeHtml(seg.text_preview || seg.reason || "")}</p>
   `;
+
+  els.segmentInspector.querySelector(".btn-seg-apply")?.addEventListener("click", () => {
+    const newStart = Number(els.segmentInspector.querySelector(".seg-edit-start")?.value);
+    const newEnd = Number(els.segmentInspector.querySelector(".seg-edit-end")?.value);
+    const newZoom = Number(els.segmentInspector.querySelector(".seg-edit-zoom")?.value);
+    const newTrans = els.segmentInspector.querySelector(".seg-edit-trans")?.value || "hard_cut";
+    if (!Number.isFinite(newStart) || !Number.isFinite(newEnd) || newEnd - newStart < 0.15) {
+      showToast("Thời lượng phân đoạn phải tối thiểu 0.15 giây.", "err");
+      return;
+    }
+    seg.start_sec = Math.max(0, Number(newStart.toFixed(3)));
+    seg.end_sec = Number(newEnd.toFixed(3));
+    seg.zoom_scale = Math.max(1.0, Math.min(2.5, Number.isFinite(newZoom) ? newZoom : 1.0));
+    seg.transition_in = newTrans;
+    if (lastEditingPlan?.segments) {
+      lastEditingPlan.estimated_output_duration_sec = Number(
+        lastEditingPlan.segments.reduce((acc, s) => acc + Math.max(0.1, s.end_sec - s.start_sec), 0).toFixed(3)
+      );
+    }
+    renderTimeline();
+    inspectSegment(seg);
+    showToast(`Đã cập nhật phân đoạn #${seg.segment_id}.`, "ok");
+  });
+
+  els.segmentInspector.querySelector(".btn-seg-delete")?.addEventListener("click", () => {
+    if (!lastEditingPlan?.segments || lastEditingPlan.segments.length <= 1) {
+      showToast("Kế hoạch cần giữ lại ít nhất 1 phân đoạn.", "err");
+      return;
+    }
+    lastEditingPlan.segments = lastEditingPlan.segments
+      .filter((s) => s.segment_id !== seg.segment_id)
+      .map((s, idx) => ({ ...s, segment_id: idx + 1 }));
+    lastEditingPlan.estimated_output_duration_sec = Number(
+      lastEditingPlan.segments.reduce((acc, s) => acc + Math.max(0.1, s.end_sec - s.start_sec), 0).toFixed(3)
+    );
+    selectedSegmentId = lastEditingPlan.segments[0]?.segment_id ?? null;
+    renderTimeline();
+    if (lastEditingPlan.segments[0]) inspectSegment(lastEditingPlan.segments[0]);
+    showToast("Đã xóa phân đoạn khỏi timeline.", "info");
+  });
 }
 
 async function runStudioAnalysis() {
@@ -1710,13 +1797,22 @@ async function runOneClickEdit(
       finalJob = jobState;
       const stageText = STAGE_LABELS[jobState.current_stage] || (jobState.status === "completed" ? "Hoàn tất!" : "Đang xử lý...");
       updateJobProgress(true, jobState.progress_percent ?? 0, stageText);
-      if (jobState.status === "completed" || jobState.status === "failed") {
+      if (jobState.status === "completed" || jobState.status === "failed" || jobState.status === "cancelled") {
         break;
       }
     }
 
+    if (finalJob.status === "cancelled") {
+      updateJobProgress(false);
+      await loadBatchJobs();
+      showToast("Đã hủy tác vụ dựng video.", "info");
+      return null;
+    }
     if (finalJob.status === "failed") {
       throw new Error(finalJob.error_message || `Job thất bại tại bước ${finalJob.failed_stage}`);
+    }
+    if (finalJob.status !== "completed") {
+      throw new Error("Tác vụ vẫn đang chạy nền quá thời gian chờ. Hãy kiểm tra tiến độ ở tab Batch.");
     }
     if (finalJob.plan) {
       lastEditingPlan = finalJob.plan;
@@ -1784,7 +1880,13 @@ async function loadBatchJobs() {
             <div class="card-title">${escapeHtml(j.job_id)} • ${j.progress_percent ?? 0}%</div>
             <div class="card-sub">${escapeHtml(j.profile_name)} (${escapeHtml(j.target_aspect_ratio)}) • ${escapeHtml(j.status)}</div>
           </div>
-          ${j.status === "failed" ? `<button type="button" class="btn btn-outline btn-xs btn-resume-job" data-job-id="${escapeHtml(j.job_id)}">Resume</button>` : `<span class="chip ${j.status === "completed" ? "ok" : ""}">${escapeHtml(j.status)}</span>`}
+          ${
+            j.status === "failed"
+              ? `<button type="button" class="btn btn-outline btn-xs btn-resume-job" data-job-id="${escapeHtml(j.job_id)}">Resume</button>`
+              : j.status === "pending" || j.status === "running"
+                ? `<button type="button" class="btn btn-outline btn-xs btn-cancel-job" data-job-id="${escapeHtml(j.job_id)}">Hủy</button>`
+                : `<span class="chip ${j.status === "completed" ? "ok" : ""}">${escapeHtml(j.status)}</span>`
+          }
         </div>`
           )
           .join("")
@@ -1796,6 +1898,18 @@ async function loadBatchJobs() {
           await apiFetch(`/api/jobs/${encodeURIComponent(btn.dataset.jobId)}/resume`, { method: "POST" }, { timeoutMs: 300000 });
           await loadBatchJobs();
           showToast(`Đã resume job ${btn.dataset.jobId}`, "ok");
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    });
+
+    els.jobsList.querySelectorAll(".btn-cancel-job").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/api/jobs/${encodeURIComponent(btn.dataset.jobId)}/cancel`, { method: "POST" });
+          await loadBatchJobs();
+          showToast(`Đã hủy job ${btn.dataset.jobId}`, "info");
         } catch (err) {
           showToast(err.message, "err");
         }
@@ -2579,6 +2693,7 @@ function renderQuickOpFields() {
         <label class="field-sm"><span>Bắt đầu (giây)</span><input id="qop-start" type="number" step="0.1" min="0" value="0" /></label>
         <label class="field-sm"><span>Kết thúc (giây)</span><input id="qop-end" type="number" step="0.1" min="0" placeholder="Hết video" /></label>
       </div>`,
+    concat: `${buildConcatClipPickerHtml()}`,
     speed: `<label class="field-sm"><span>Hệ số tốc độ (vd: 1.25 hoặc 0.75)</span><input id="qop-factor" type="number" step="0.05" min="0.1" value="1.25" /></label>`,
     resize: `
       <div class="inline-2">
@@ -2642,6 +2757,52 @@ function renderQuickOpFields() {
   els.quickOpFields.innerHTML = templates[op] || "";
 }
 
+function listWorkspaceVideoOptions() {
+  const videoRegex = /\.(mp4|mov|mkv|webm|avi)$/i;
+  const items = [];
+  const seen = new Set();
+  const pushFile = (path, name) => {
+    const key = String(path || "");
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    items.push({ path: key, name: name || mediaBasename(key) });
+  };
+  for (const f of workspaceCache?.input_files || []) {
+    if (!videoRegex.test(f.name)) continue;
+    const uidPrefix = currentUser ? `input/user_${currentUser.id}/${f.name}` : `input/${f.name}`;
+    pushFile(uidPrefix, f.name);
+  }
+  for (const f of [...(workspaceCache?.export_files || []), ...(workspaceCache?.output_files || [])]) {
+    if (!videoRegex.test(f.name || f.path || "")) continue;
+    pushFile(f.path, f.name);
+  }
+  if (activeVideoPath) pushFile(activeVideoPath, mediaBasename(activeVideoPath));
+  return items;
+}
+
+function buildConcatClipPickerHtml() {
+  const clips = listWorkspaceVideoOptions();
+  if (!clips.length) {
+    return `<p class="muted-sm" style="margin:0;">Chưa có clip để ghép. Hãy tải ít nhất 2 video vào thư viện.</p>`;
+  }
+  const boxes = clips
+    .map((c) => {
+      const checked = isSameMediaPath(activeVideoPath, c.path) ? "checked" : "";
+      return `<label class="field-sm" style="flex-direction:row;align-items:center;gap:8px;">
+        <input type="checkbox" class="qop-concat-clip" value="${escapeHtml(c.path)}" ${checked} />
+        <span>${escapeHtml(c.name)}</span>
+      </label>`;
+    })
+    .join("");
+  return `<p class="muted-sm" style="margin:0;">Chọn ít nhất 2 clip theo thứ tự muốn ghép (clip đang chọn được tick sẵn).</p>${boxes}`;
+}
+
+function collectConcatInputPaths() {
+  return Array.from(document.querySelectorAll(".qop-concat-clip:checked"))
+    .map((el) => String(el.value || "").trim())
+    .filter(Boolean);
+}
+
 function collectQuickOpParams(op) {
   const val = (id) => document.getElementById(id)?.value ?? "";
   if (op === "cut") {
@@ -2667,11 +2828,17 @@ function collectQuickOpParams(op) {
 }
 
 async function runQuickEdit() {
-  if (!activeVideoPath) {
+  const op = els.quickOpSelect?.value || "info";
+  const concatPaths = op === "concat" ? collectConcatInputPaths() : [];
+  if (op === "concat") {
+    if (concatPaths.length < 2) {
+      showToast("Ghép clip cần chọn ít nhất 2 video.", "warn");
+      return;
+    }
+  } else if (!activeVideoPath) {
     showToast("Hãy chọn một video ở Thư viện trước.", "warn");
     return;
   }
-  const op = els.quickOpSelect?.value || "info";
   const params = collectQuickOpParams(op);
   if (els.btnRunQuickEdit) els.btnRunQuickEdit.disabled = true;
   if (els.quickEditResult) {
@@ -2686,7 +2853,8 @@ async function runQuickEdit() {
         method: "POST",
         body: JSON.stringify({
           operation: op,
-          video_path: activeVideoPath,
+          video_path: activeVideoPath || concatPaths[0] || "",
+          input_paths: concatPaths,
           params,
         }),
       },

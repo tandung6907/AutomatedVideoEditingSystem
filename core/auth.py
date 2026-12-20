@@ -104,6 +104,7 @@ def create_access_token(user: UserModel, settings: Settings) -> tuple[str, int]:
         "sub": str(user.id),
         "username": user.username,
         "role": user.role,
+        "ver": int(getattr(user, "token_version", 1) or 1),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(seconds=expires_seconds)).timestamp()),
     }

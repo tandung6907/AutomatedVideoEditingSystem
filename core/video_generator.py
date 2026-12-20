@@ -10,10 +10,10 @@ import tempfile
 import unicodedata
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+if TYPE_CHECKING:
+    from PIL import ImageDraw, ImageFont
 
 from config.settings import Settings, get_settings
 from core.media_tools import resolve_ffmpeg_bin
@@ -390,6 +390,7 @@ class PromptVideoGenerator:
         return None
 
     def _load_font(self, size: int, *, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+        from PIL import ImageFont
         path = self._find_font_path(bold=bold)
         if path:
             try:
@@ -432,6 +433,9 @@ class PromptVideoGenerator:
         total_scenes: int,
         out_png: Path,
     ) -> None:
+        import numpy as np
+        from PIL import Image, ImageDraw
+
         # Smooth vertical + diagonal gradient background via numpy
         y_grid = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
         x_grid = np.linspace(0.0, 1.0, width, dtype=np.float32)[None, :]

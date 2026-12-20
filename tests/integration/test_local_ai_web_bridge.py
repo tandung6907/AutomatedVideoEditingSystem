@@ -263,6 +263,21 @@ def test_web_quick_edit_and_ai_edit_endpoints_e2e(
         assert q_cut.json()["is_video"] is True
         assert Path(q_cut.json()["output_path"]).is_file()
 
+        clip_b = user_in_dir / "web_demo_b.mp4"
+        _make_demo_mp4(clip_b, duration=1.2)
+        q_concat = client.post(
+            "/api/studio/quick-edit",
+            headers=headers,
+            json={
+                "operation": "concat",
+                "video_path": str(demo_mp4),
+                "input_paths": [str(demo_mp4), str(clip_b)],
+            },
+        )
+        assert q_concat.status_code == 200, q_concat.text
+        assert q_concat.json()["is_video"] is True
+        assert Path(q_concat.json()["output_path"]).is_file()
+
         q_audio = client.post(
             "/api/studio/quick-edit",
             headers=headers,

@@ -9,7 +9,9 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
+import wave
 from datetime import datetime, timezone
 from math import gcd
 from pathlib import Path
@@ -35,6 +37,49 @@ from schemas.analysis import (
 )
 
 logger = logging.getLogger(__name__)
+
+_WHISPER_MODEL_CACHE: dict[tuple[str, str, str], Any] = {}
+_WHISPER_CACHE_LOCK = threading.Lock()
+
+
+def _get_whisper_model(model_name: str, device: str, compute_type: str) -> Any:
+    """Return a cached faster-whisper WhisperModel instance (thread-safe)."""
+    key = (model_name, device, compute_type)
+    with _WHISPER_CACHE_LOCK:
+        cached = _WHISPER_MODEL_CACHE.get(key)
+        if cached is not None:
+            return cached
+        from faster_whisper import WhisperModel
+
+        model = WhisperModel(model_name, device=device, compute_type=compute_type)
+        _WHISPER_MODEL_CACHE[key] = model
+        return model
+
+
+def _read_wav_mono_float32(wav_path: Path, np_mod: Any) -> tuple[Any, int]:
+    """Read a PCM WAV file as mono float32 numpy array using soundfile or stdlib wave fallback."""
+    try:
+        import soundfile as sf  # type: ignore[import-not-found]
+
+        samples, sr = sf.read(str(wav_path), dtype="float32")
+        if samples.ndim > 1:
+            samples = np_mod.mean(samples, axis=1)
+        return samples, int(sr)
+    except ImportError:
+        with wave.open(str(wav_path), "rb") as wf:
+            sr = wf.getframerate()
+            channels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            raw = wf.readframes(wf.getnframes())
+        if sampwidth == 2:
+            arr = np_mod.frombuffer(raw, dtype=np_mod.int16).astype(np_mod.float32) / 32768.0
+        elif sampwidth == 4:
+            arr = np_mod.frombuffer(raw, dtype=np_mod.int32).astype(np_mod.float32) / 2147483648.0
+        else:
+            arr = np_mod.frombuffer(raw, dtype=np_mod.uint8).astype(np_mod.float32) / 128.0 - 1.0
+        if channels > 1:
+            arr = arr.reshape(-1, channels).mean(axis=1)
+        return arr, int(sr)
 
 _STANDARD_RATIOS: list[tuple[str, float]] = [
     ("9:16", 9.0 / 16.0),
@@ -563,7 +608,6 @@ class VideoAnalyzer:
             return AudioAnalysisMetrics(has_audio=False, duration_sec=metadata.duration_sec)
 
         np = _require_dep("numpy", "analyze_audio")
-        sf = _require_dep("soundfile", "analyze_audio")
         ffmpeg_bin = resolve_ffmpeg_bin(self.settings)
         with tempfile.TemporaryDirectory(prefix="vae_audio_") as tmp_dir:
             wav_path = Path(tmp_dir) / "audio_16k.wav"
@@ -583,9 +627,7 @@ class VideoAnalyzer:
             ]
             subprocess.run(extract_cmd, capture_output=True, text=True, check=True, timeout=60)
 
-            samples, sr = sf.read(str(wav_path), dtype="float32")
-            if samples.ndim > 1:
-                samples = np.mean(samples, axis=1)
+            samples, sr = _read_wav_mono_float32(wav_path, np)
             audio_dur = round(len(samples) / float(sr), 3) if sr > 0 else metadata.duration_sec
 
             if len(samples) == 0:
@@ -814,14 +856,12 @@ class VideoAnalyzer:
 
         if enable_asr:
             try:
-                from faster_whisper import WhisperModel
-
                 device = self.settings.whisper_device.strip().lower()
                 if device == "auto":
                     device = "cuda" if _cuda_available_for_whisper() else "cpu"
                 compute_type = "float16" if device == "cuda" else "int8"
 
-                model = WhisperModel(
+                model = _get_whisper_model(
                     self.settings.whisper_model,
                     device=device,
                     compute_type=compute_type,

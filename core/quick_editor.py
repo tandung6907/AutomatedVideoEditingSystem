@@ -45,6 +45,12 @@ POS_IMG: dict[str, str] = {
     "bottom-right": "W-w-20:H-h-20",
 }
 
+
+def even_dim(value: int, minimum: int = 2) -> int:
+    """FFmpeg yuv420p requires even width/height; snap down to a safe even size."""
+    val = max(minimum, int(value))
+    return val if val % 2 == 0 else val - 1
+
 SUPPORTED_OPERATIONS: tuple[str, ...] = (
     "cut",
     "concat",
@@ -68,7 +74,14 @@ class QuickEditError(RuntimeError):
 def esc_filter_path(p: str | Path) -> str:
     """Escape a filesystem path for safe use inside FFmpeg filter graphs (Windows-safe)."""
     resolved = str(Path(p).resolve()).replace("\\", "/")
-    return resolved.replace(":", r"\:").replace("'", r"\'")
+    return (
+        resolved.replace(":", r"\:")
+        .replace("'", r"\'")
+        .replace("[", r"\[")
+        .replace("]", r"\]")
+        .replace(",", r"\,")
+        .replace(";", r"\;")
+    )
 
 
 def find_default_unicode_font(assets_dir: Path | None = None) -> str | None:
@@ -167,14 +180,25 @@ class QuickVideoEditor:
     def _ff(self, *args: str) -> list[str]:
         return [self._ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y", *args]
 
-    def _run(self, cmd: list[str], capture: bool = False) -> subprocess.CompletedProcess[str] | None:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+    def _run(
+        self,
+        cmd: list[str],
+        capture: bool = False,
+        timeout: int = 600,
+    ) -> subprocess.CompletedProcess[str] | None:
+        try:
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise QuickEditError(
+                f"Lệnh FFmpeg vượt quá thời gian cho phép ({timeout}s)."
+            ) from exc
         if result.returncode != 0:
             err_tail = (result.stderr or "").strip()[-3000:]
             if err_tail:
@@ -358,7 +382,20 @@ class QuickVideoEditor:
             raise QuickEditError("--start phải >= 0")
         if end is not None and end <= start:
             raise QuickEditError("--end phải lớn hơn --start")
-        args = ["-ss", str(start), "-i", str(inp)]
+        try:
+            total_dur = self.duration(inp)
+            if total_dur > 0 and start >= total_dur:
+                raise QuickEditError(
+                    f"--start ({start}s) vượt quá độ dài video ({total_dur:.2f}s)."
+                )
+            if end is not None and total_dur > 0:
+                end = min(end, total_dur)
+        except QuickEditError:
+            raise
+        except Exception:
+            pass
+        # Decode then seek so cut points are frame-accurate (input-seek can land on keyframes only).
+        args = ["-i", str(inp), "-ss", str(start)]
         if end is not None:
             args += ["-t", str(end - start)]
         audio_args = ACODEC if self.has_audio(inp) else ["-an"]
@@ -377,7 +414,8 @@ class QuickVideoEditor:
         checked_inputs = [check_input(f) for f in input_paths]
         out = check_output(output_path, overwrite, input_paths=checked_inputs)
 
-        w, h = self.video_size(checked_inputs[0])
+        raw_w, raw_h = self.video_size(checked_inputs[0])
+        w, h = even_dim(raw_w), even_dim(raw_h)
         n = len(checked_inputs)
         inputs_args: list[str] = []
         parts: list[str] = []
@@ -385,7 +423,7 @@ class QuickVideoEditor:
             inputs_args += ["-i", str(f)]
             parts.append(
                 f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[v{i}]"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v{i}]"
             )
             if self.has_audio(f):
                 parts.append(f"[{i}:a]aresample=44100,aformat=channel_layouts=stereo[a{i}]")
@@ -459,7 +497,7 @@ class QuickVideoEditor:
                 raise QuickEditError(f"Preset không hợp lệ: {preset}. Chọn trong: {', '.join(PRESETS)}")
             w, h = PRESETS[preset]
         elif width and height:
-            w, h = int(width), int(height)
+            w, h = even_dim(int(width)), even_dim(int(height))
         else:
             raise QuickEditError("Cần --preset hoặc cả --width và --height.")
         if mode not in ("crop", "pad"):
@@ -495,6 +533,13 @@ class QuickVideoEditor:
         if position not in POS_TEXT:
             raise QuickEditError(f"--position không hợp lệ: {position}. Chọn trong: {', '.join(POS_TEXT)}")
 
+        if start is not None and start < 0:
+            raise QuickEditError("--start phải >= 0")
+        if end is not None and end <= 0:
+            raise QuickEditError("--end phải > 0")
+        if start is not None and end is not None and end <= start:
+            raise QuickEditError("--end phải lớn hơn --start")
+
         resolved_font = font or find_default_unicode_font(self.settings.assets_dir)
         if font:
             check_input(font)
@@ -512,6 +557,10 @@ class QuickVideoEditor:
                 dt += f":fontfile='{esc_filter_path(resolved_font)}'"
             if start is not None and end is not None:
                 dt += f":enable='between(t,{start},{end})'"
+            elif start is not None:
+                dt += f":enable='gte(t,{start})'"
+            elif end is not None:
+                dt += f":enable='lte(t,{end})'"
             audio_args = ["-c:a", "copy"] if self.has_audio(inp) else ["-an"]
             self._run(self._ff("-i", str(inp), "-vf", dt, *VCODEC, *audio_args, str(out)))
         finally:
@@ -534,8 +583,11 @@ class QuickVideoEditor:
         out = check_output(output_path, overwrite, input_paths=(inp, img))
         if position not in POS_IMG:
             raise QuickEditError(f"--position không hợp lệ: {position}. Chọn trong: {', '.join(POS_IMG)}")
+        safe_scale = max(0.02, min(1.0, float(scale)))
+        safe_opacity = max(0.05, min(1.0, float(opacity)))
         fc = (
-            f"[1:v]scale=iw*{scale}:-1,format=rgba,colorchannelmixer=aa={opacity}[wm];"
+            f"[1:v]scale='max(2,trunc(iw*{safe_scale}/2)*2)':'max(2,trunc(ih*{safe_scale}/2)*2)',format=rgba,"
+            f"colorchannelmixer=aa={safe_opacity}[wm];"
             f"[0:v][wm]overlay={POS_IMG[position]}"
         )
         audio_args = ["-c:a", "copy"] if self.has_audio(inp) else ["-an"]
@@ -554,34 +606,37 @@ class QuickVideoEditor:
         inp = check_input(input_path)
         aud = check_input(audio_path)
         out = check_output(output_path, overwrite, input_paths=(inp, aud))
+        safe_vol = max(0.0, float(volume))
+        a_fmt = "aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
         if self.has_audio(inp):
             fc = (
-                f"[1:a]volume={volume}[m];[0:a][m]amix=inputs=2:duration=first:"
-                f"dropout_transition=0:normalize=0[a]"
+                f"[0:a]{a_fmt}[orig];"
+                f"[1:a]volume={safe_vol},{a_fmt}[m];"
+                f"[orig][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]"
             )
         else:
-            fc = f"[1:a]volume={volume}[a]"
-        self._run(
-            self._ff(
-                "-i",
-                str(inp),
-                "-stream_loop",
-                "-1",
-                "-i",
-                str(aud),
-                "-filter_complex",
-                fc,
-                "-map",
-                "0:v",
-                "-map",
-                "[a]",
-                "-c:v",
-                "copy",
-                *ACODEC,
-                "-shortest",
-                str(out),
-            )
+            dur = max(0.1, self.duration(inp))
+            fc = f"[1:a]atrim=start=0:end={dur:.3f},asetpts=PTS-STARTPTS,volume={safe_vol},{a_fmt}[a]"
+        music_cmd = (
+            "-i",
+            str(inp),
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(aud),
+            "-filter_complex",
+            fc,
+            "-map",
+            "0:v",
+            "-map",
+            "[a]",
         )
+        try:
+            self._run(self._ff(*music_cmd, "-c:v", "copy", *ACODEC, "-shortest", str(out)))
+        except QuickEditError:
+            if out.exists():
+                out.unlink(missing_ok=True)
+            self._run(self._ff(*music_cmd, *VCODEC, *ACODEC, "-shortest", str(out)))
         return self._summarize_output(out, "music", volume=volume)
 
     def detect_silence(
@@ -652,8 +707,14 @@ class QuickVideoEditor:
         removed = max(0.0, total - sum(e - s for s, e in keep))
         parts: list[str] = []
         for i, (s, e) in enumerate(keep):
+            seg_dur = max(0.05, e - s)
+            fade_d = min(0.008, seg_dur * 0.2)
+            fade_out_st = max(0.0, seg_dur - fade_d)
             parts.append(f"[0:v]trim={s:.3f}:{e:.3f},setpts=PTS-STARTPTS[v{i}]")
-            parts.append(f"[0:a]atrim={s:.3f}:{e:.3f},asetpts=PTS-STARTPTS[a{i}]")
+            parts.append(
+                f"[0:a]atrim={s:.3f}:{e:.3f},asetpts=PTS-STARTPTS,"
+                f"afade=t=in:st=0:d={fade_d:.4f},afade=t=out:st={fade_out_st:.4f}:d={fade_d:.4f}[a{i}]"
+            )
         n = len(keep)
         parts.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[v][a]")
 
@@ -738,7 +799,11 @@ class QuickVideoEditor:
         srt = check_input(srt_path)
         out = check_output(output_path, overwrite, input_paths=(inp, srt))
         style = f"FontSize={size},Outline=2,MarginV=40"
-        vf = f"subtitles='{esc_filter_path(srt)}':force_style='{style}'"
+        fonts_dir = self.settings.assets_dir / "fonts"
+        if fonts_dir.is_dir():
+            vf = f"subtitles='{esc_filter_path(srt)}':fontsdir='{esc_filter_path(fonts_dir)}':force_style='{style}'"
+        else:
+            vf = f"subtitles='{esc_filter_path(srt)}':force_style='{style}'"
         audio_args = ["-c:a", "copy"] if self.has_audio(inp) else ["-an"]
         self._run(self._ff("-i", str(inp), "-vf", vf, *VCODEC, *audio_args, str(out)))
         return self._summarize_output(out, "subtitles", srt_path=str(srt))
@@ -753,6 +818,8 @@ class QuickVideoEditor:
     ) -> dict[str, Any]:
         inp = check_input(input_path)
         out = check_output(output_path, overwrite, input_paths=(inp,))
+        if not (0 <= int(crf) <= 51):
+            raise QuickEditError("--crf phải nằm trong khoảng 0 đến 51.")
         audio_args = ["-c:a", "aac", "-b:a", "128k"] if self.has_audio(inp) else ["-an"]
         self._run(
             self._ff(
@@ -883,11 +950,13 @@ class QuickVideoEditor:
         resolved_out = Path(output_path) if output_path.strip() else self._default_output_path(input_path, op)
 
         if op == "cut":
+            end_raw = p.get("end")
+            end_val = None if end_raw in (None, "") else float(end_raw)
             return self.cut(
                 input_path,
                 resolved_out,
-                start=float(p.get("start", 0.0)),
-                end=float(p["end"]) if p.get("end") is not None else None,
+                start=float(p.get("start", 0.0) or 0.0),
+                end=end_val,
                 overwrite=overwrite,
             )
         if op == "speed":

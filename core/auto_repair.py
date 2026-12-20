@@ -110,8 +110,10 @@ class AutoRepairRunner:
         last_artifact: FullRenderArtifact | None = None
         last_report: QualityReport | None = None
         stopped_reason = "max_attempts_reached"
+        runs_executed = 0
 
         for attempt in range(1, total_runs + 1):
+            runs_executed = attempt
             try:
                 artifact = self.video_editor.render_full(
                     plan=plan,
@@ -165,7 +167,7 @@ class AutoRepairRunner:
         return AutoRepairOutcome(
             rendered_artifact=last_artifact,
             quality_report=last_report,
-            attempts=len(applied_fixes) + 1 if stopped_reason == "passed" else total_runs,
+            attempts=runs_executed,
             applied_fixes=applied_fixes,
             overrides_used=overrides,
             stopped_reason=stopped_reason,
