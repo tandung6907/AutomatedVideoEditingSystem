@@ -197,7 +197,35 @@ const els = {
   btnCancelExportModal: document.getElementById("btn-cancel-export-modal"),
   btnExportModalConfirm: document.getElementById("btn-export-modal-confirm"),
   exportModalFilename: document.getElementById("export-modal-filename"),
+  btnSaveProject: document.getElementById("btn-save-project"),
+  btnOpenProjects: document.getElementById("btn-open-projects"),
+  btnCloseProjects: document.getElementById("btn-close-projects"),
+  projectsPopover: document.getElementById("projects-popover"),
+  projectsList: document.getElementById("projects-list"),
+  btnUndoAction: document.getElementById("btn-undo-action"),
+  btnRedoAction: document.getElementById("btn-redo-action"),
+  btnInspectorTabManual: document.getElementById("btn-inspector-tab-manual"),
+  btnInspectorTabAi: document.getElementById("btn-inspector-tab-ai"),
+  inspectorTabManual: document.getElementById("inspector-tab-manual"),
+  inspectorTabAi: document.getElementById("inspector-tab-ai"),
+  manualInspectorTitle: document.getElementById("manual-inspector-title"),
+  manualInspectorBody: document.getElementById("manual-inspector-body"),
+  btnResetManualTimeline: document.getElementById("btn-reset-manual-timeline"),
+  manualFitMode: document.getElementById("manual-fit-mode"),
+  manualSplitScreen: document.getElementById("manual-split-screen"),
+  manualResolution: document.getElementById("manual-resolution"),
+  manualQuality: document.getElementById("manual-quality"),
+  manualOutputFormat: document.getElementById("manual-output-format"),
+  manualCodec: document.getElementById("manual-codec"),
+  manualFpsSelect: document.getElementById("manual-fps-select"),
+  btnRenderManualTimeline: document.getElementById("btn-render-manual-timeline"),
+  btnRenderManualPreview: document.getElementById("btn-render-manual-preview"),
+  btnExtractCover: document.getElementById("btn-extract-cover"),
+  stageOverlayLayer: document.getElementById("stage-overlay-layer"),
+  studioBgmPlayer: document.getElementById("studio-bgm-player"),
+
   radExportExisting: document.getElementById("rad-export-existing"),
+  radExportManual: document.getElementById("rad-export-manual"),
   radExportRender: document.getElementById("rad-export-render"),
   exportModalFolderBadge: document.getElementById("export-modal-folder-badge"),
   btnExportModalPickFolder: document.getElementById("btn-export-modal-pick-folder"),
@@ -237,8 +265,35 @@ const els = {
   segmentInspector: document.getElementById("segment-inspector"),
   profileRulesGlance: document.getElementById("profile-rules-glance"),
 
+  btnTimelineStart: document.getElementById("btn-timeline-start"),
+  btnTimelineStepBack: document.getElementById("btn-timeline-step-back"),
   btnTimelinePlay: document.getElementById("btn-timeline-play"),
+  btnTimelineStepFwd: document.getElementById("btn-timeline-step-fwd"),
   btnTimelineCut: document.getElementById("btn-timeline-cut"),
+  btnTimelineDelete: document.getElementById("btn-timeline-delete"),
+  btnTimelineDuplicate: document.getElementById("btn-timeline-duplicate"),
+  btnTimelineFreeze: document.getElementById("btn-timeline-freeze"),
+  btnTimelineDetachAudio: document.getElementById("btn-timeline-detach-audio"),
+  btnTimelineMoveLeft: document.getElementById("btn-timeline-move-left"),
+  btnTimelineMoveRight: document.getElementById("btn-timeline-move-right"),
+  overlayUploadInput: document.getElementById("overlay-upload-input"),
+  btnTimelineAddOverlay: document.getElementById("btn-timeline-add-overlay"),
+  btnTimelineAddBlur: document.getElementById("btn-timeline-add-blur"),
+  btnTimelineAddText: document.getElementById("btn-timeline-add-text"),
+  btnTimelineAutoCaptions: document.getElementById("btn-timeline-auto-captions"),
+  btnTimelineAddAudio: document.getElementById("btn-timeline-add-audio"),
+  btnTimelineAddSfx: document.getElementById("btn-timeline-add-sfx"),
+  btnTimelineRecordVoice: document.getElementById("btn-timeline-record-voice"),
+  btnTimelineSnap: document.getElementById("btn-timeline-snap"),
+  timelineTrackOverlays: document.getElementById("timeline-track-overlays"),
+  timelineWaveformCanvas: document.getElementById("timeline-waveform-canvas"),
+  btnTimelineZoomOut: document.getElementById("btn-timeline-zoom-out"),
+  btnTimelineZoomIn: document.getElementById("btn-timeline-zoom-in"),
+  btnTimelineZoomFit: document.getElementById("btn-timeline-zoom-fit"),
+  timelineZoomRange: document.getElementById("timeline-zoom-range"),
+  timelineScrollArea: document.getElementById("timeline-scroll-area"),
+  timelineCanvas: document.getElementById("timeline-canvas"),
+  timelineRuler: document.getElementById("timeline-ruler"),
   timelinePlayhead: document.getElementById("timeline-playhead"),
   timelineTimecode: document.getElementById("timeline-timecode"),
   studioPlanSummary: document.getElementById("studio-plan-summary"),
@@ -439,6 +494,7 @@ function clearRenderedVideoState() {
 }
 
 function clearMainStageVideo() {
+  stopTimelinePlayback();
   if (els.studioVideoPlayer) {
     try {
       els.studioVideoPlayer.pause();
@@ -446,6 +502,9 @@ function clearMainStageVideo() {
       // Ignore
     }
     els.studioVideoPlayer.removeAttribute("src");
+    els.studioVideoPlayer.removeAttribute("data-loaded-path");
+    els.studioVideoPlayer.style.filter = "";
+    els.studioVideoPlayer.style.transform = "";
     els.studioVideoPlayer.load();
     els.studioVideoPlayer.classList.add("hidden");
   }
@@ -455,14 +514,21 @@ function clearMainStageVideo() {
   lastAnalysisData = null;
   lastEditingPlan = null;
   selectedSegmentId = null;
+  timelineState.clips = [];
+  timelineState.textOverlays = [];
+  timelineState.audioTracks = [];
+  timelineState.playheadSec = 0;
+  timelineState.selected = null;
+  timelineState.dirty = false;
+  undoStack.length = 0;
+  redoStack.length = 0;
   els.btnViewSource?.classList.add("active");
   els.btnViewRendered?.classList.remove("active");
   if (els.activeProjectBadge) els.activeProjectBadge.textContent = "Video chưa đặt tên";
   if (els.timelineTimecode) els.timelineTimecode.textContent = "00:00.0 / 00:00.0";
-  if (els.timelinePlayhead) els.timelinePlayhead.style.left = "22%";
+  if (els.timelinePlayhead) els.timelinePlayhead.style.left = "0px";
   if (els.studioPlanSummary) {
-    els.studioPlanSummary.textContent =
-      'Chọn video rồi nhấn "Dựng tự động bằng AI" hoặc ✂ để xem timeline Hook → Main → Ending.';
+    els.studioPlanSummary.textContent = "Chọn video để bắt đầu cắt ghép";
   }
   if (els.timelineTrackSegments) {
     els.timelineTrackSegments.innerHTML = `
@@ -471,10 +537,13 @@ function clearMainStageVideo() {
       <div class="tl-demo-seg ending">Ending</div>
     `;
   }
+  if (els.stageOverlayLayer) els.stageOverlayLayer.innerHTML = "";
   if (els.segmentInspector) {
     els.segmentInspector.innerHTML =
       "Nhấp vào một khối trên Timeline bên dưới để xem và nhảy tới phân đoạn đó.";
   }
+  renderManualInspector();
+  updateTimelineToolbarState();
   updateStageCaption();
   updateStageDeleteButton();
   applyRbacUi();
@@ -596,7 +665,7 @@ async function apiFetch(path, options = {}, { timeoutMs = 10000, allowAuthRedire
   }
 }
 
-function loadVideoIntoPlayer(videoPath, mode = "source") {
+function loadVideoIntoPlayer(videoPath, mode = "source", seekSec = null) {
   if (!videoPath || !els.studioVideoPlayer) return;
   activeViewMode = mode;
   els.btnViewSource?.classList.toggle("active", mode === "source");
@@ -605,18 +674,44 @@ function loadVideoIntoPlayer(videoPath, mode = "source") {
   const streamUrl = buildUrl(
     `/api/media/stream?path=${encodeURIComponent(videoPath)}&token=${encodeURIComponent(authToken)}`
   );
-  els.studioVideoPlayer.src = streamUrl;
+  const currentSrc = els.studioVideoPlayer.getAttribute("data-loaded-path") || "";
+  if (currentSrc !== normalizeMediaPath(videoPath)) {
+    els.studioVideoPlayer.setAttribute("data-loaded-path", normalizeMediaPath(videoPath));
+    els.studioVideoPlayer.src = streamUrl;
+    els.studioVideoPlayer.load();
+  }
   els.studioVideoPlayer.classList.remove("hidden");
   els.stageEmptyState?.classList.add("hidden");
-  els.studioVideoPlayer.load();
+  if (mode === "rendered") {
+    els.studioVideoPlayer.style.filter = "";
+    els.studioVideoPlayer.style.transform = "";
+    els.studioVideoPlayer.playbackRate = 1;
+    els.studioVideoPlayer.controls = true;
+    els.stageOverlayLayer?.classList.add("hidden");
+  } else {
+    els.studioVideoPlayer.controls = false;
+    els.stageOverlayLayer?.classList.remove("hidden");
+  }
+  if (seekSec !== null && Number.isFinite(seekSec)) {
+    try {
+      els.studioVideoPlayer.currentTime = Math.max(0, seekSec);
+    } catch (_) {
+      // Wait for metadata load
+    }
+  }
   updateStageCaption();
   updateStageDeleteButton();
 }
 
 function selectSourceVideo(pathStr, labelName) {
+  const changed = !isSameMediaPath(activeVideoPath, pathStr);
   activeVideoPath = pathStr;
-  if (els.activeProjectBadge) els.activeProjectBadge.textContent = labelName || pathStr;
-  loadVideoIntoPlayer(pathStr, "source");
+  if (els.activeProjectBadge) els.activeProjectBadge.textContent = labelName || mediaBasename(pathStr);
+  stopTimelinePlayback();
+  loadVideoIntoPlayer(pathStr, "source", 0);
+  if (changed) {
+    initTimelineFromVideo(pathStr, null, { force: true });
+  }
   renderMediaLists({ autoSelectFirst: false });
 }
 
@@ -650,6 +745,8 @@ function applyRbacUi() {
   if (els.btnAiPromptRun) els.btnAiPromptRun.disabled = !canOperate;
   if (els.btnAiPromptPlan) els.btnAiPromptPlan.disabled = !canOperate;
   if (els.btnRunQuickEdit) els.btnRunQuickEdit.disabled = !canOperate;
+  if (els.btnRenderManualTimeline) els.btnRenderManualTimeline.disabled = !canOperate || !timelineState.clips.length;
+  if (els.btnRenderManualPreview) els.btnRenderManualPreview.disabled = !canOperate || !timelineState.clips.length;
   if (els.btnRunBatch) els.btnRunBatch.disabled = !canOperate;
   if (els.btnLearnStyle) els.btnLearnStyle.disabled = !canCreateProfile;
   if (els.btnCreateProfile) els.btnCreateProfile.disabled = !canCreateProfile;
@@ -834,6 +931,7 @@ function renderMediaLists({ autoSelectFirst = true } = {}) {
         return `
         <div class="thumb-tile ${active ? "active" : ""}" data-src-path="${escapeHtml(uidPrefix)}" data-src-name="${escapeHtml(f.name)}">
           <div class="thumb-art tone-${idx % 4}">
+            <button type="button" class="thumb-add-btn" data-add-path="${escapeHtml(uidPrefix)}" data-add-name="${escapeHtml(f.name)}" title="Thêm clip này vào Timeline">+</button>
             <button type="button" class="thumb-del-btn" data-del-path="${escapeHtml(uidPrefix)}" data-del-name="${escapeHtml(f.name)}" title="Xóa video">✕</button>
             <span class="thumb-badge">${escapeHtml(formatBytes(f.size_bytes))}</span>
           </div>
@@ -844,9 +942,16 @@ function renderMediaLists({ autoSelectFirst = true } = {}) {
 
     els.mediaInputList.querySelectorAll(".thumb-tile").forEach((tile) => {
       tile.addEventListener("click", (e) => {
-        if (e.target.closest(".thumb-del-btn")) return;
+        if (e.target.closest(".thumb-del-btn") || e.target.closest(".thumb-add-btn")) return;
         selectSourceVideo(tile.dataset.srcPath, tile.dataset.srcName);
         applyRbacUi();
+      });
+    });
+
+    els.mediaInputList.querySelectorAll(".thumb-add-btn").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await appendClipToTimeline(btn.dataset.addPath, btn.dataset.addName);
       });
     });
 
@@ -1104,6 +1209,10 @@ async function uploadStudioVideoFile(file) {
 }
 
 function renderTimeline() {
+  if (timelineState.clips.length > 0) {
+    renderManualTimeline();
+    return;
+  }
   const analysis = lastAnalysisData;
   const plan = lastEditingPlan;
 
@@ -1518,6 +1627,9 @@ async function createEditingPlan() {
     lastEditingPlan = plan;
     selectedSegmentId = plan.segments?.[0]?.segment_id || null;
     if (plan.segments?.[0]) inspectSegment(plan.segments[0]);
+    if (plan.segments?.length && activeVideoPath) {
+      importAiPlanIntoManualTimeline(plan, activeVideoPath);
+    }
     applyRbacUi();
 
     if (els.studioPlanSummary) {
@@ -2054,13 +2166,18 @@ function openExportModal() {
   }
 
   const hasExistingRendered = Boolean(renderedVideoPath);
+  const hasManualClips = timelineState.clips.length > 0 && timelineState.dirty;
   if (els.radExportExisting) {
     els.radExportExisting.disabled = !hasExistingRendered;
-    els.radExportExisting.checked = hasExistingRendered;
+    els.radExportExisting.checked = hasExistingRendered && !hasManualClips;
+  }
+  if (els.radExportManual) {
+    els.radExportManual.disabled = timelineState.clips.length === 0;
+    els.radExportManual.checked = hasManualClips;
   }
   if (els.radExportRender) {
     els.radExportRender.disabled = !activeVideoPath && !lastEditingPlan;
-    els.radExportRender.checked = !hasExistingRendered;
+    els.radExportRender.checked = !hasExistingRendered && !hasManualClips;
   }
 
   const canConfigServer = hasPerm("export:config");
@@ -2088,7 +2205,9 @@ async function confirmExportModal() {
     desiredFilename += ".mp4";
   }
 
-  const sourceMode = els.radExportExisting?.checked && renderedVideoPath ? "existing" : "render";
+  let sourceMode = "render";
+  if (els.radExportManual?.checked && timelineState.clips.length > 0) sourceMode = "manual";
+  else if (els.radExportExisting?.checked && renderedVideoPath) sourceMode = "existing";
   const useServerDir = Boolean(hasPerm("export:config") && els.chkExportUseServerDir?.checked);
   const serverTargetDir = (els.exportModalServerDir?.value || "").trim();
 
@@ -2146,7 +2265,13 @@ async function confirmExportModal() {
   let qcObj = lastQcReport;
   let qcScore = lastQcReport?.score ?? null;
 
-  if (sourceMode === "render" || !targetVideoPath) {
+  if (sourceMode === "manual") {
+    const manualRes = await renderManualTimelineVideo({ preview: false, suppressToast: true });
+    if (!manualRes || !manualRes.output_path) return;
+    targetVideoPath = manualRes.exported_path || manualRes.output_path;
+    qcObj = null;
+    qcScore = null;
+  } else if (sourceMode === "render" || !targetVideoPath) {
     const renderedInfo = await renderRoughCut({
       suppressAutoSave: true,
       suppressToast: true,
@@ -2731,6 +2856,2564 @@ async function runQuickEdit() {
   }
 }
 
+/* ============================================================
+   CapCut-Style Manual Multi-Track Timeline Editor
+   ============================================================ */
+const TIMELINE_MIN_CLIP_DUR = 0.15;
+const MAX_UNDO_STEPS = 50;
+
+const FILTER_CSS_MAP = {
+  none: "",
+  warm: "sepia(0.18) saturate(1.18) hue-rotate(-6deg)",
+  cool: "hue-rotate(12deg) saturate(1.06) brightness(1.02)",
+  vivid: "contrast(1.12) saturate(1.38) brightness(1.03)",
+  cinematic: "contrast(1.16) saturate(0.86) sepia(0.08)",
+  bw: "grayscale(1) contrast(1.14)",
+  vintage: "sepia(0.45) contrast(0.95) brightness(1.03)",
+};
+
+const FILTER_LABELS = [
+  ["none", "Gốc"],
+  ["warm", "Ấm áp"],
+  ["cool", "Mát mẻ"],
+  ["vivid", "Sống động"],
+  ["cinematic", "Điện ảnh"],
+  ["bw", "Đen trắng"],
+  ["vintage", "Cổ điển"],
+];
+
+const TRANSITION_OPTIONS = [
+  ["none", "Không (Cắt thẳng)"],
+  ["fade", "Mờ dần (Fade)"],
+  ["fadeblack", "Qua màn đen"],
+  ["dissolve", "Hòa trộn (Dissolve)"],
+  ["slideleft", "Trượt sang trái"],
+  ["wipeleft", "Quét sang trái"],
+  ["wiperight", "Quét sang phải"],
+];
+
+const timelineState = {
+  clips: [],
+  overlays: [],
+  textOverlays: [],
+  audioTracks: [],
+  playheadSec: 0,
+  zoomPxPerSec: 56,
+  selected: null, // { type: "clip" | "overlay" | "text" | "audio", id: string }
+  fitMode: "crop",
+  splitScreen: "none",
+  resolution: "1080p",
+  quality: "high",
+  codec: "h264",
+  outputFormat: "mp4",
+  fps: 30,
+  snapEnabled: true,
+  trackFlags: { videoLocked: false, overlayHidden: false, textHidden: false, audioMuted: false },
+  projectId: null,
+  projectName: "",
+  dirty: false,
+  isPlaying: false,
+};
+
+const undoStack = [];
+const redoStack = [];
+const sourceMetaCache = new Map(); // normalized path -> { durationSec, label }
+const filmstripCache = new Map(); // normalized path -> url
+const waveformCache = new Map(); // normalized path -> { peaks, duration_sec, has_audio }
+let timelineAssetsCache = { bgm: [], sfx: [], fonts: [], luts: [], broll: [], overlays: [], voiceovers: [] };
+let activeInspectorTab = "manual";
+let playbackRafId = null;
+let playbackLastTs = 0;
+let voiceRecorder = null;
+let voiceChunks = [];
+let voiceRecordStartSec = 0;
+let draggingClipId = null;
+
+function getDraftStorageKey() {
+  const uid = currentUser?.id || "anon";
+  return `framemint_draft_${uid}_${normalizeMediaPath(activeVideoPath || "none")}`;
+}
+
+function autoSaveLocalDraft() {
+  if (!timelineState.clips.length || !activeVideoPath) return;
+  try {
+    localStorage.setItem(
+      getDraftStorageKey(),
+      JSON.stringify({
+        clips: timelineState.clips,
+        overlays: timelineState.overlays,
+        textOverlays: timelineState.textOverlays,
+        audioTracks: timelineState.audioTracks,
+        fitMode: timelineState.fitMode,
+        splitScreen: timelineState.splitScreen,
+        resolution: timelineState.resolution,
+        quality: timelineState.quality,
+        codec: timelineState.codec,
+        outputFormat: timelineState.outputFormat,
+        fps: timelineState.fps,
+      })
+    );
+  } catch (_) {
+    // Ignore quota errors
+  }
+}
+
+function tryRestoreLocalDraft(sourcePath) {
+  if (!sourcePath) return false;
+  try {
+    const uid = currentUser?.id || "anon";
+    const raw = localStorage.getItem(`framemint_draft_${uid}_${normalizeMediaPath(sourcePath)}`);
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    if (!Array.isArray(saved.clips) || !saved.clips.length) return false;
+    timelineState.clips = saved.clips;
+    timelineState.overlays = Array.isArray(saved.overlays) ? saved.overlays : [];
+    timelineState.textOverlays = Array.isArray(saved.textOverlays) ? saved.textOverlays : [];
+    timelineState.audioTracks = Array.isArray(saved.audioTracks) ? saved.audioTracks : [];
+    timelineState.fitMode = saved.fitMode || "crop";
+    timelineState.splitScreen = saved.splitScreen || "none";
+    timelineState.resolution = saved.resolution || "1080p";
+    timelineState.quality = saved.quality || "high";
+    timelineState.codec = saved.codec || "h264";
+    timelineState.outputFormat = saved.outputFormat || "mp4";
+    timelineState.fps = Number(saved.fps || 30);
+    timelineState.selected = { type: "clip", id: timelineState.clips[0].id };
+    timelineState.dirty = true;
+    syncExportSettingControls();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function syncExportSettingControls() {
+  if (els.manualFitMode) els.manualFitMode.value = timelineState.fitMode;
+  if (els.manualSplitScreen) els.manualSplitScreen.value = timelineState.splitScreen;
+  if (els.manualResolution) els.manualResolution.value = timelineState.resolution;
+  if (els.manualQuality) els.manualQuality.value = timelineState.quality;
+  if (els.manualCodec) els.manualCodec.value = timelineState.codec;
+  if (els.manualOutputFormat) els.manualOutputFormat.value = timelineState.outputFormat;
+  if (els.manualFpsSelect) els.manualFpsSelect.value = String(timelineState.fps);
+}
+
+async function loadTimelineAssets() {
+  try {
+    const { data } = await apiFetch("/api/studio/timeline/assets");
+    timelineAssetsCache = {
+      bgm: data.bgm || [],
+      sfx: data.sfx || [],
+      fonts: data.fonts || [],
+      luts: data.luts || [],
+      broll: data.broll || [],
+      overlays: data.overlays || [],
+      voiceovers: data.voiceovers || [],
+    };
+  } catch (_) {
+    // Keep defaults
+  }
+}
+
+async function fetchWaveformForMedia(mediaPath) {
+  const key = normalizeMediaPath(mediaPath);
+  if (!key || !authToken) return null;
+  if (waveformCache.has(key)) return waveformCache.get(key);
+  try {
+    const { data } = await apiFetch(`/api/studio/timeline/waveform?path=${encodeURIComponent(mediaPath)}&bins=220`);
+    waveformCache.set(key, data);
+    drawMainWaveformCanvas();
+    return data;
+  } catch (_) {
+    return null;
+  }
+}
+
+function drawMainWaveformCanvas() {
+  const canvas = els.timelineWaveformCanvas;
+  if (!canvas || !timelineState.clips.length) return;
+  const lane = els.timelineTrackAudio;
+  const width = Math.max(200, lane?.clientWidth || 680);
+  const height = Math.max(24, lane?.clientHeight || 36);
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, width, height);
+
+  const ranges = computeClipRanges();
+  const pxPerSec = timelineState.zoomPxPerSec;
+  const midY = height / 2;
+  ctx.fillStyle = "rgba(109, 93, 246, 0.55)";
+
+  for (const r of ranges) {
+    const wf = waveformCache.get(normalizeMediaPath(r.clip.sourcePath));
+    if (!wf || !wf.has_audio || !wf.peaks?.length) continue;
+    const srcDur = Math.max(0.1, wf.duration_sec || r.clip.sourceDurationSec || 1);
+    const clipX = r.tlStart * pxPerSec;
+    const clipW = Math.max(4, r.dur * pxPerSec);
+    const barStep = 3;
+    const numBars = Math.max(2, Math.floor(clipW / barStep));
+    for (let i = 0; i < numBars; i += 1) {
+      const frac = i / numBars;
+      const srcT = r.clip.startSec + frac * (r.clip.endSec - r.clip.startSec);
+      const binIdx = Math.min(wf.peaks.length - 1, Math.max(0, Math.floor((srcT / srcDur) * wf.peaks.length)));
+      const amp = r.clip.muted ? 0.05 : Number(wf.peaks[binIdx] || 0);
+      const barH = Math.max(2, amp * (height - 6));
+      ctx.fillRect(clipX + i * barStep, midY - barH / 2, 2, barH);
+    }
+  }
+}
+
+function snapTime(candidateSec, ignoreId = null) {
+  if (!timelineState.snapEnabled) return candidateSec;
+  const thresholdSec = 10 / Math.max(20, timelineState.zoomPxPerSec);
+  const points = [0, timelineState.playheadSec];
+  for (const r of computeClipRanges()) {
+    if (r.clip.id !== ignoreId) {
+      points.push(r.tlStart, r.tlEnd);
+    }
+  }
+  for (const t of timelineState.textOverlays) {
+    if (t.id !== ignoreId) points.push(t.startSec, t.endSec);
+  }
+  for (const o of timelineState.overlays) {
+    if (o.id !== ignoreId) points.push(o.startSec, o.endSec);
+  }
+  let best = candidateSec;
+  let bestDist = thresholdSec;
+  for (const p of points) {
+    const d = Math.abs(p - candidateSec);
+    if (d < bestDist) {
+      bestDist = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+function makeTimelineId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function getFilmstripUrl(sourcePath) {
+  const key = normalizeMediaPath(sourcePath);
+  if (filmstripCache.has(key)) return filmstripCache.get(key);
+  if (!authToken) return "";
+  const url = buildUrl(
+    `/api/studio/timeline/thumbnails?path=${encodeURIComponent(sourcePath)}&frames=10&token=${encodeURIComponent(authToken)}`
+  );
+  filmstripCache.set(key, url);
+  return url;
+}
+
+function getClipOutputDuration(clip) {
+  const raw = Math.max(TIMELINE_MIN_CLIP_DUR, Number(clip.endSec) - Number(clip.startSec));
+  return raw / Math.max(0.25, Number(clip.speed || 1));
+}
+
+function computeClipRanges() {
+  const ranges = [];
+  let cursor = 0;
+  for (let i = 0; i < timelineState.clips.length; i += 1) {
+    const clip = timelineState.clips[i];
+    const dur = getClipOutputDuration(clip);
+    ranges.push({
+      clip,
+      index: i,
+      tlStart: cursor,
+      tlEnd: cursor + dur,
+      dur,
+    });
+    cursor += dur;
+  }
+  return ranges;
+}
+
+function getTimelineDuration() {
+  const ranges = computeClipRanges();
+  const clipTotal = ranges.length ? ranges[ranges.length - 1].tlEnd : 0;
+  const ovMax = timelineState.overlays.reduce((m, o) => Math.max(m, Number(o.endSec || 0)), 0);
+  const textMax = timelineState.textOverlays.reduce((m, t) => Math.max(m, Number(t.endSec || 0)), 0);
+  const audioMax = timelineState.audioTracks.reduce((m, a) => {
+    const d = a.durationSec ? Number(a.startSec) + Number(a.durationSec) : 0;
+    return Math.max(m, d);
+  }, 0);
+  return Math.max(clipTotal, ovMax, textMax, audioMax, 0);
+}
+
+function findClipRangeAtTime(t) {
+  const ranges = computeClipRanges();
+  if (!ranges.length) return null;
+  const clamped = Math.max(0, Math.min(t, ranges[ranges.length - 1].tlEnd));
+  for (const r of ranges) {
+    if (clamped >= r.tlStart && clamped < r.tlEnd) return r;
+  }
+  return ranges[ranges.length - 1];
+}
+
+function snapshotTimeline() {
+  return JSON.stringify({
+    clips: timelineState.clips,
+    overlays: timelineState.overlays,
+    textOverlays: timelineState.textOverlays,
+    audioTracks: timelineState.audioTracks,
+    selected: timelineState.selected,
+    fitMode: timelineState.fitMode,
+    splitScreen: timelineState.splitScreen,
+    resolution: timelineState.resolution,
+    quality: timelineState.quality,
+    codec: timelineState.codec,
+    outputFormat: timelineState.outputFormat,
+    fps: timelineState.fps,
+    dirty: timelineState.dirty,
+  });
+}
+
+function restoreTimelineSnapshot(raw) {
+  try {
+    const snap = JSON.parse(raw);
+    timelineState.clips = Array.isArray(snap.clips) ? snap.clips : [];
+    timelineState.overlays = Array.isArray(snap.overlays) ? snap.overlays : [];
+    timelineState.textOverlays = Array.isArray(snap.textOverlays) ? snap.textOverlays : [];
+    timelineState.audioTracks = Array.isArray(snap.audioTracks) ? snap.audioTracks : [];
+    timelineState.selected = snap.selected || null;
+    timelineState.fitMode = snap.fitMode || "crop";
+    timelineState.splitScreen = snap.splitScreen || "none";
+    timelineState.resolution = snap.resolution || "1080p";
+    timelineState.quality = snap.quality || "high";
+    timelineState.codec = snap.codec || "h264";
+    timelineState.outputFormat = snap.outputFormat || "mp4";
+    timelineState.fps = Number(snap.fps || 30);
+    timelineState.dirty = Boolean(snap.dirty);
+    syncExportSettingControls();
+    const total = getTimelineDuration();
+    timelineState.playheadSec = Math.max(0, Math.min(timelineState.playheadSec, total));
+    renderManualTimeline();
+    renderManualInspector();
+    syncVideoElementToPlayhead(true);
+    updateTimelineToolbarState();
+    applyRbacUi();
+  } catch (_) {
+    // Ignore invalid snapshot
+  }
+}
+
+function pushUndoSnapshot() {
+  const snap = snapshotTimeline();
+  if (undoStack.length && undoStack[undoStack.length - 1] === snap) return;
+  undoStack.push(snap);
+  if (undoStack.length > MAX_UNDO_STEPS) undoStack.shift();
+  redoStack.length = 0;
+  updateTimelineToolbarState();
+}
+
+function undoTimeline() {
+  if (!undoStack.length) {
+    showToast("Không còn bước nào để hoàn tác.", "info");
+    return;
+  }
+  stopTimelinePlayback();
+  redoStack.push(snapshotTimeline());
+  const prev = undoStack.pop();
+  restoreTimelineSnapshot(prev);
+}
+
+function redoTimeline() {
+  if (!redoStack.length) {
+    showToast("Không còn bước nào để làm lại.", "info");
+    return;
+  }
+  stopTimelinePlayback();
+  undoStack.push(snapshotTimeline());
+  const next = redoStack.pop();
+  restoreTimelineSnapshot(next);
+}
+
+function switchInspectorTab(tab) {
+  activeInspectorTab = tab === "ai" ? "ai" : "manual";
+  els.btnInspectorTabManual?.classList.toggle("active", activeInspectorTab === "manual");
+  els.btnInspectorTabAi?.classList.toggle("active", activeInspectorTab === "ai");
+  els.btnInspectorTabManual?.setAttribute("aria-selected", activeInspectorTab === "manual" ? "true" : "false");
+  els.btnInspectorTabAi?.setAttribute("aria-selected", activeInspectorTab === "ai" ? "true" : "false");
+  els.inspectorTabManual?.classList.toggle("hidden", activeInspectorTab !== "manual");
+  els.inspectorTabAi?.classList.toggle("hidden", activeInspectorTab !== "ai");
+}
+
+function createDefaultClip(sourcePath, durationSec, label = "") {
+  const dur = Math.max(0.5, Number(durationSec || 5));
+  return {
+    id: makeTimelineId("clip"),
+    sourcePath,
+    label: label || mediaBasename(sourcePath),
+    sourceDurationSec: dur,
+    startSec: 0,
+    endSec: Number(dur.toFixed(3)),
+    speed: 1.0,
+    volume: 1.0,
+    muted: false,
+    reverse: false,
+    freezeFrame: false,
+    transitionIn: "none",
+    transitionDurationSec: 0.4,
+    filterPreset: "none",
+    brightness: 0.0,
+    contrast: 1.0,
+    saturation: 1.0,
+    temperature: 0.0,
+    sharpen: 0.0,
+    vignette: false,
+    filmGrain: 0.0,
+    shake: false,
+    lutPath: "",
+    zoom: 1.0,
+    panX: 0.0,
+    panY: 0.0,
+    rotation: 0,
+    flipH: false,
+    chromaKeyEnabled: false,
+    chromaKeyColor: "#00FF00",
+    chromaKeySimilarity: 0.25,
+    chromaKeyBgColor: "#111827",
+  };
+}
+
+function fitTimelineZoomToViewport() {
+  const total = getTimelineDuration();
+  const avail = (els.timelineScrollArea?.clientWidth || 720) - 36;
+  if (total <= 0 || avail <= 120) return;
+  const ideal = Math.max(20, Math.min(180, Math.floor(avail / total)));
+  timelineState.zoomPxPerSec = ideal;
+  if (els.timelineZoomRange) els.timelineZoomRange.value = String(ideal);
+}
+
+function initTimelineFromVideo(sourcePath, knownDuration = null, { force = false } = {}) {
+  if (!sourcePath) return;
+  const norm = normalizeMediaPath(sourcePath);
+  const cached = sourceMetaCache.get(norm);
+  const dur = knownDuration && knownDuration > 0 ? knownDuration : cached?.durationSec || 0;
+
+  if (!force && timelineState.clips.length > 0) {
+    if (dur > 0) {
+      timelineState.clips.forEach((c) => {
+        if (normalizeMediaPath(c.sourcePath) === norm && c.sourceDurationSec !== dur) {
+          c.sourceDurationSec = dur;
+          if (c.endSec > dur) c.endSec = Number(dur.toFixed(3));
+        }
+      });
+      renderManualTimeline();
+      renderManualInspector();
+    }
+    return;
+  }
+
+  if (dur <= 0) {
+    timelineState.clips = [];
+    timelineState.textOverlays = [];
+    timelineState.audioTracks = [];
+    timelineState.playheadSec = 0;
+    timelineState.selected = null;
+    timelineState.dirty = false;
+    return;
+  }
+
+  sourceMetaCache.set(norm, { durationSec: dur, label: mediaBasename(sourcePath) });
+  if (!force || !tryRestoreLocalDraft(sourcePath)) {
+    const clip = createDefaultClip(sourcePath, dur, mediaBasename(sourcePath));
+    timelineState.clips = [clip];
+    timelineState.overlays = [];
+    timelineState.textOverlays = [];
+    timelineState.audioTracks = [];
+    timelineState.playheadSec = 0;
+    timelineState.selected = { type: "clip", id: clip.id };
+    timelineState.dirty = false;
+  }
+  undoStack.length = 0;
+  redoStack.length = 0;
+  fitTimelineZoomToViewport();
+  fetchWaveformForMedia(sourcePath);
+  loadTimelineAssets();
+  renderManualTimeline();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  applyRbacUi();
+}
+
+function probeVideoDurationInBrowser(sourcePath) {
+  const norm = normalizeMediaPath(sourcePath);
+  const cached = sourceMetaCache.get(norm);
+  if (cached?.durationSec > 0) return Promise.resolve(cached.durationSec);
+  return new Promise((resolve) => {
+    const tmp = document.createElement("video");
+    tmp.preload = "metadata";
+    tmp.muted = true;
+    tmp.src = buildUrl(`/api/media/stream?path=${encodeURIComponent(sourcePath)}&token=${encodeURIComponent(authToken)}`);
+    const done = (val) => {
+      tmp.removeAttribute("src");
+      tmp.load();
+      resolve(val);
+    };
+    tmp.addEventListener("loadedmetadata", () => {
+      const d = Number(tmp.duration || 0);
+      if (d > 0) sourceMetaCache.set(norm, { durationSec: d, label: mediaBasename(sourcePath) });
+      done(d > 0 ? d : 0);
+    }, { once: true });
+    tmp.addEventListener("error", () => done(0), { once: true });
+    setTimeout(() => done(0), 6000);
+  });
+}
+
+async function appendClipToTimeline(sourcePath, labelName = "") {
+  if (!sourcePath) return;
+  showToast(`Đang nạp '${labelName || mediaBasename(sourcePath)}' vào Timeline...`, "info");
+  const dur = await probeVideoDurationInBrowser(sourcePath);
+  if (!dur || dur <= 0) {
+    showToast("Không đọc được độ dài video để thêm vào Timeline.", "err");
+    return;
+  }
+  if (!activeVideoPath) {
+    activeVideoPath = sourcePath;
+    if (els.activeProjectBadge) els.activeProjectBadge.textContent = labelName || mediaBasename(sourcePath);
+  }
+  pushUndoSnapshot();
+  const clip = createDefaultClip(sourcePath, dur, labelName || mediaBasename(sourcePath));
+  timelineState.clips.push(clip);
+  timelineState.selected = { type: "clip", id: clip.id };
+  timelineState.dirty = true;
+  if (timelineState.clips.length === 1) fitTimelineZoomToViewport();
+  switchInspectorTab("manual");
+  renderManualTimeline();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  applyRbacUi();
+  showToast(`Đã thêm '${clip.label}' (${dur.toFixed(1)}s) vào Timeline.`, "ok");
+}
+
+function importAiPlanIntoManualTimeline(plan, sourcePath) {
+  if (!plan?.segments?.length || !sourcePath) return;
+  const norm = normalizeMediaPath(sourcePath);
+  const srcDur = Number(
+    plan.structure_summary?.source_duration_sec ||
+      sourceMetaCache.get(norm)?.durationSec ||
+      Math.max(...plan.segments.map((s) => Number(s.end_sec || 0)), 1)
+  );
+  sourceMetaCache.set(norm, { durationSec: srcDur, label: mediaBasename(sourcePath) });
+  pushUndoSnapshot();
+  timelineState.clips = plan.segments.map((seg) => ({
+    id: makeTimelineId("clip"),
+    sourcePath,
+    label: `${seg.role.toUpperCase()} #${seg.segment_id}`,
+    sourceDurationSec: srcDur,
+    startSec: Math.max(0, Number(seg.start_sec || 0)),
+    endSec: Math.min(srcDur, Math.max(Number(seg.start_sec || 0) + TIMELINE_MIN_CLIP_DUR, Number(seg.end_sec || srcDur))),
+    speed: 1.0,
+    volume: 1.0,
+    muted: false,
+    transitionIn: seg.transition_in && TRANSITION_OPTIONS.some(([k]) => k === seg.transition_in) ? seg.transition_in : "none",
+    transitionDurationSec: 0.4,
+    filterPreset: "none",
+    brightness: 0.0,
+    contrast: 1.0,
+    saturation: 1.0,
+    rotation: 0,
+    flipH: false,
+  }));
+  timelineState.selected = timelineState.clips[0] ? { type: "clip", id: timelineState.clips[0].id } : null;
+  timelineState.playheadSec = 0;
+  timelineState.dirty = true;
+  fitTimelineZoomToViewport();
+  renderManualTimeline();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  applyRbacUi();
+}
+
+function applyPreviewEffects(clip) {
+  const v = els.studioVideoPlayer;
+  if (!v || activeViewMode !== "source") return;
+  if (!clip) {
+    v.style.filter = "";
+    v.style.transform = "";
+    return;
+  }
+  const filterParts = [];
+  const presetCss = FILTER_CSS_MAP[clip.filterPreset] || "";
+  if (presetCss) filterParts.push(presetCss);
+  if (Math.abs(clip.brightness) > 0.001) {
+    filterParts.push(`brightness(${(1 + Number(clip.brightness)).toFixed(3)})`);
+  }
+  if (Math.abs(clip.contrast - 1) > 0.001) {
+    filterParts.push(`contrast(${Number(clip.contrast).toFixed(3)})`);
+  }
+  if (Math.abs(clip.saturation - 1) > 0.001) {
+    filterParts.push(`saturate(${Number(clip.saturation).toFixed(3)})`);
+  }
+  if (Math.abs(Number(clip.temperature || 0)) > 0.01) {
+    const temp = Number(clip.temperature);
+    filterParts.push(temp > 0 ? `sepia(${(temp * 0.45).toFixed(3)})` : `hue-rotate(${(temp * 45).toFixed(1)}deg)`);
+  }
+  v.style.filter = filterParts.join(" ");
+
+  const transforms = [];
+  const z = Math.max(1, Number(clip.zoom || 1));
+  if (z > 1.001) transforms.push(`scale(${z.toFixed(2)})`);
+  if (Math.abs(Number(clip.panX || 0)) > 0.1 || Math.abs(Number(clip.panY || 0)) > 0.1) {
+    transforms.push(`translate(${-Number(clip.panX || 0) * 0.5}%, ${-Number(clip.panY || 0) * 0.5}%)`);
+  }
+  if (clip.rotation) transforms.push(`rotate(${Number(clip.rotation)}deg)`);
+  if (clip.flipH) transforms.push("scaleX(-1)");
+  v.style.transform = transforms.join(" ");
+  v.playbackRate = Math.max(0.25, Math.min(4.0, Number(clip.speed || 1)));
+  v.muted = Boolean(clip.muted || clip.volume <= 0.001 || timelineState.trackFlags.audioMuted);
+  v.volume = Math.max(0, Math.min(1, Number(clip.volume ?? 1)));
+
+  v.playbackRate = Math.max(0.25, Math.min(4.0, Number(clip.speed || 1)));
+  v.muted = Boolean(clip.muted || clip.volume <= 0.001);
+  v.volume = Math.max(0, Math.min(1, Number(clip.volume ?? 1)));
+}
+
+function syncBgmToPlayhead(playing = false) {
+  const bgmEl = els.studioBgmPlayer;
+  if (!bgmEl) return;
+  const track = timelineState.audioTracks[0];
+  if (!track || !track.sourcePath) {
+    bgmEl.pause();
+    return;
+  }
+  const t = timelineState.playheadSec;
+  const trackStart = Number(track.startSec || 0);
+  const trackEnd = track.durationSec ? trackStart + Number(track.durationSec) : getTimelineDuration();
+  if (t < trackStart || t > trackEnd || activeViewMode !== "source") {
+    bgmEl.pause();
+    return;
+  }
+  const bgmUrl = buildUrl(`/api/media/stream?path=${encodeURIComponent(track.sourcePath)}&token=${encodeURIComponent(authToken)}`);
+  if (bgmEl.getAttribute("data-bgm-path") !== track.sourcePath) {
+    bgmEl.setAttribute("data-bgm-path", track.sourcePath);
+    bgmEl.src = bgmUrl;
+    bgmEl.load();
+  }
+  bgmEl.loop = Boolean(track.loop);
+  bgmEl.volume = Math.max(0, Math.min(1, Number(track.volume ?? 0.25)));
+  const targetOffset = Math.max(0, Number(track.trimStartSec || 0) + (t - trackStart));
+  if (Math.abs((bgmEl.currentTime || 0) - targetOffset) > 0.35 && bgmEl.readyState >= 1) {
+    try {
+      bgmEl.currentTime = track.loop && bgmEl.duration ? targetOffset % bgmEl.duration : targetOffset;
+    } catch (_) {
+      // Ignore
+    }
+  }
+  if (playing && bgmEl.paused) {
+    bgmEl.play().catch(() => {});
+  } else if (!playing && !bgmEl.paused) {
+    bgmEl.pause();
+  }
+}
+
+function syncVideoElementToPlayhead(seekVideo = true) {
+  const total = getTimelineDuration();
+  const t = Math.max(0, Math.min(timelineState.playheadSec, total));
+  timelineState.playheadSec = t;
+
+  if (els.timelinePlayhead) {
+    els.timelinePlayhead.style.left = `${(t * timelineState.zoomPxPerSec).toFixed(1)}px`;
+  }
+  if (els.timelineTimecode) {
+    els.timelineTimecode.textContent = `${formatTime(t)} / ${formatTime(total)}`;
+  }
+
+  renderStageOverlays();
+  if (activeViewMode !== "source") return;
+
+  const range = findClipRangeAtTime(t);
+  if (!range || !els.studioVideoPlayer) return;
+  const { clip, tlStart } = range;
+  const localSrcTime = clip.startSec + (t - tlStart) * clip.speed;
+  const targetSrcNorm = normalizeMediaPath(clip.sourcePath);
+  const loadedNorm = els.studioVideoPlayer.getAttribute("data-loaded-path") || "";
+
+  if (loadedNorm !== targetSrcNorm) {
+    loadVideoIntoPlayer(clip.sourcePath, "source", localSrcTime);
+  } else if (seekVideo && Math.abs((els.studioVideoPlayer.currentTime || 0) - localSrcTime) > 0.04) {
+    try {
+      els.studioVideoPlayer.currentTime = Math.max(0, Math.min(localSrcTime, clip.sourceDurationSec || localSrcTime));
+    } catch (_) {
+      // Metadata might still be loading
+    }
+  }
+  applyPreviewEffects(clip);
+  syncBgmToPlayhead(timelineState.isPlaying);
+  updateStageCaption();
+}
+
+function stopTimelinePlayback() {
+  timelineState.isPlaying = false;
+  if (playbackRafId !== null) {
+    cancelAnimationFrame(playbackRafId);
+    playbackRafId = null;
+  }
+  els.studioVideoPlayer?.pause();
+  els.studioBgmPlayer?.pause();
+  if (els.btnTimelinePlay) els.btnTimelinePlay.textContent = "▶";
+}
+
+function playbackTick(now) {
+  if (!timelineState.isPlaying) return;
+  const dtSec = Math.min(0.12, Math.max(0, (now - playbackLastTs) / 1000));
+  playbackLastTs = now;
+
+  const total = getTimelineDuration();
+  if (total <= 0) {
+    stopTimelinePlayback();
+    return;
+  }
+
+  const nextT = timelineState.playheadSec + dtSec;
+  if (nextT >= total) {
+    timelineState.playheadSec = total;
+    syncVideoElementToPlayhead(true);
+    stopTimelinePlayback();
+    return;
+  }
+
+  const prevRange = findClipRangeAtTime(timelineState.playheadSec);
+  timelineState.playheadSec = nextT;
+  const nextRange = findClipRangeAtTime(nextT);
+
+  const v = els.studioVideoPlayer;
+  if (nextRange && v) {
+    const srcTime = nextRange.clip.startSec + (nextT - nextRange.tlStart) * nextRange.clip.speed;
+    const crossedClip = !prevRange || prevRange.clip.id !== nextRange.clip.id;
+    const targetSrcNorm = normalizeMediaPath(nextRange.clip.sourcePath);
+    const loadedNorm = v.getAttribute("data-loaded-path") || "";
+
+    if (loadedNorm !== targetSrcNorm) {
+      loadVideoIntoPlayer(nextRange.clip.sourcePath, "source", srcTime);
+      v.play().catch(() => {});
+    } else if (crossedClip || Math.abs((v.currentTime || 0) - srcTime) > 0.25) {
+      try {
+        v.currentTime = Math.max(0, srcTime);
+      } catch (_) {
+        // Ignore
+      }
+    }
+    applyPreviewEffects(nextRange.clip);
+    if (v.paused) v.play().catch(() => {});
+  }
+
+  if (els.timelinePlayhead) {
+    els.timelinePlayhead.style.left = `${(nextT * timelineState.zoomPxPerSec).toFixed(1)}px`;
+  }
+  if (els.timelineTimecode) {
+    els.timelineTimecode.textContent = `${formatTime(nextT)} / ${formatTime(total)}`;
+  }
+  renderStageOverlays();
+  syncBgmToPlayhead(true);
+  playbackRafId = requestAnimationFrame(playbackTick);
+}
+
+function toggleTimelinePlayback() {
+  if (activeViewMode === "rendered" && els.studioVideoPlayer && !els.studioVideoPlayer.classList.contains("hidden")) {
+    if (els.studioVideoPlayer.paused) {
+      els.studioVideoPlayer.play().catch(() => {});
+      if (els.btnTimelinePlay) els.btnTimelinePlay.textContent = "⏸";
+    } else {
+      els.studioVideoPlayer.pause();
+      if (els.btnTimelinePlay) els.btnTimelinePlay.textContent = "▶";
+    }
+    return;
+  }
+
+  if (!timelineState.clips.length) return;
+  if (timelineState.isPlaying) {
+    stopTimelinePlayback();
+    return;
+  }
+  if (activeViewMode !== "source") {
+    loadVideoIntoPlayer(timelineState.clips[0].sourcePath, "source");
+  }
+  const total = getTimelineDuration();
+  if (timelineState.playheadSec >= total - 0.05) {
+    timelineState.playheadSec = 0;
+  }
+  timelineState.isPlaying = true;
+  if (els.btnTimelinePlay) els.btnTimelinePlay.textContent = "⏸";
+  syncVideoElementToPlayhead(true);
+  els.studioVideoPlayer?.play().catch(() => {});
+  playbackLastTs = performance.now();
+  playbackRafId = requestAnimationFrame(playbackTick);
+}
+
+function stepPlayhead(deltaSec) {
+  stopTimelinePlayback();
+  const total = getTimelineDuration();
+  timelineState.playheadSec = Math.max(0, Math.min(total, timelineState.playheadSec + deltaSec));
+  syncVideoElementToPlayhead(true);
+}
+
+function updateTimelineToolbarState() {
+  const hasClips = timelineState.clips.length > 0;
+  const sel = timelineState.selected;
+  const selClipIdx = sel?.type === "clip" ? timelineState.clips.findIndex((c) => c.id === sel.id) : -1;
+
+  if (els.btnTimelineCut) els.btnTimelineCut.disabled = !hasClips;
+  if (els.btnTimelineDelete) {
+    const canDel = Boolean(sel && (sel.type !== "clip" || timelineState.clips.length > 1));
+    els.btnTimelineDelete.disabled = !canDel;
+  }
+  if (els.btnTimelineDuplicate) {
+    els.btnTimelineDuplicate.disabled = !sel || sel.type === "audio";
+  }
+  if (els.btnTimelineMoveLeft) els.btnTimelineMoveLeft.disabled = selClipIdx <= 0;
+  if (els.btnTimelineMoveRight) {
+    els.btnTimelineMoveRight.disabled = selClipIdx < 0 || selClipIdx >= timelineState.clips.length - 1;
+  }
+  if (els.btnTimelineFreeze) els.btnTimelineFreeze.disabled = !hasClips;
+  if (els.btnTimelineDetachAudio) els.btnTimelineDetachAudio.disabled = selClipIdx < 0;
+  if (els.btnTimelineAddOverlay) els.btnTimelineAddOverlay.disabled = !hasClips;
+  if (els.btnTimelineAddBlur) els.btnTimelineAddBlur.disabled = !hasClips;
+  if (els.btnTimelineAddText) els.btnTimelineAddText.disabled = !hasClips;
+  if (els.btnTimelineAutoCaptions) els.btnTimelineAutoCaptions.disabled = !hasClips || !hasPerm("export:test");
+  if (els.btnTimelineAddAudio) els.btnTimelineAddAudio.disabled = !hasClips;
+  if (els.btnTimelineAddSfx) els.btnTimelineAddSfx.disabled = !hasClips;
+  if (els.btnTimelineRecordVoice) els.btnTimelineRecordVoice.disabled = !hasClips || !hasPerm("export:test");
+  if (els.btnExtractCover) els.btnExtractCover.disabled = !hasClips || !hasPerm("export:test");
+  if (els.btnUndoAction) els.btnUndoAction.disabled = undoStack.length === 0;
+  if (els.btnRedoAction) els.btnRedoAction.disabled = redoStack.length === 0;
+  if (els.btnRenderManualTimeline) els.btnRenderManualTimeline.disabled = !hasClips || !hasPerm("export:test");
+  if (els.btnRenderManualPreview) els.btnRenderManualPreview.disabled = !hasClips || !hasPerm("export:test");
+}
+
+function splitClipAtPlayhead() {
+  if (!timelineState.clips.length) {
+    createEditingPlan();
+    return;
+  }
+  stopTimelinePlayback();
+  const range = findClipRangeAtTime(timelineState.playheadSec);
+  if (!range) return;
+  const offsetTl = timelineState.playheadSec - range.tlStart;
+  const srcSplit = range.clip.startSec + offsetTl * range.clip.speed;
+  if (
+    srcSplit - range.clip.startSec < TIMELINE_MIN_CLIP_DUR ||
+    range.clip.endSec - srcSplit < TIMELINE_MIN_CLIP_DUR
+  ) {
+    showToast("Hãy đưa Playhead vào giữa clip (cách hai mép ít nhất 0.15s) rồi bấm Tách.", "info");
+    return;
+  }
+
+  pushUndoSnapshot();
+  const leftClip = { ...range.clip, endSec: Number(srcSplit.toFixed(3)) };
+  const rightClip = {
+    ...range.clip,
+    id: makeTimelineId("clip"),
+    startSec: Number(srcSplit.toFixed(3)),
+    transitionIn: "none",
+  };
+  timelineState.clips.splice(range.index, 1, leftClip, rightClip);
+  timelineState.selected = { type: "clip", id: rightClip.id };
+  timelineState.dirty = true;
+  switchInspectorTab("manual");
+  renderManualTimeline();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  applyRbacUi();
+  showToast(`Đã tách clip tại ${timelineState.playheadSec.toFixed(2)}s!`, "ok");
+}
+
+function deleteSelectedTimelineItem() {
+  const sel = timelineState.selected;
+  if (!sel) return;
+  stopTimelinePlayback();
+
+  if (sel.type === "clip") {
+    if (timelineState.clips.length <= 1) {
+      showToast("Cần giữ lại ít nhất 1 clip trên Timeline.", "info");
+      return;
+    }
+    const idx = timelineState.clips.findIndex((c) => c.id === sel.id);
+    if (idx === -1) return;
+    pushUndoSnapshot();
+    timelineState.clips.splice(idx, 1);
+    const nextClip = timelineState.clips[Math.min(idx, timelineState.clips.length - 1)];
+    timelineState.selected = nextClip ? { type: "clip", id: nextClip.id } : null;
+    timelineState.dirty = true;
+    showToast("Đã xóa clip đã chọn.", "ok");
+  } else if (sel.type === "overlay") {
+    const idx = timelineState.overlays.findIndex((o) => o.id === sel.id);
+    if (idx === -1) return;
+    pushUndoSnapshot();
+    timelineState.overlays.splice(idx, 1);
+    timelineState.selected = null;
+    timelineState.dirty = true;
+    showToast("Đã xóa lớp phủ / vùng mờ.", "ok");
+  } else if (sel.type === "text") {
+    const idx = timelineState.textOverlays.findIndex((t) => t.id === sel.id);
+    if (idx === -1) return;
+    pushUndoSnapshot();
+    timelineState.textOverlays.splice(idx, 1);
+    timelineState.selected = null;
+    timelineState.dirty = true;
+    showToast("Đã xóa lớp chữ.", "ok");
+  } else if (sel.type === "audio") {
+    const idx = timelineState.audioTracks.findIndex((a) => a.id === sel.id);
+    if (idx === -1) return;
+    pushUndoSnapshot();
+    timelineState.audioTracks.splice(idx, 1);
+    els.studioBgmPlayer?.pause();
+    timelineState.selected = null;
+    timelineState.dirty = true;
+    showToast("Đã xóa nhạc nền.", "ok");
+  }
+
+  syncVideoElementToPlayhead(true);
+  renderManualTimeline();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  applyRbacUi();
+}
+
+function duplicateSelectedTimelineItem() {
+  const sel = timelineState.selected;
+  if (!sel) return;
+  stopTimelinePlayback();
+  if (sel.type === "clip") {
+    const idx = timelineState.clips.findIndex((c) => c.id === sel.id);
+    if (idx === -1) return;
+    pushUndoSnapshot();
+    const copy = { ...timelineState.clips[idx], id: makeTimelineId("clip") };
+    timelineState.clips.splice(idx + 1, 0, copy);
+    timelineState.selected = { type: "clip", id: copy.id };
+    timelineState.dirty = true;
+  } else if (sel.type === "overlay") {
+    const item = timelineState.overlays.find((o) => o.id === sel.id);
+    if (!item) return;
+    pushUndoSnapshot();
+    const copy = {
+      ...item,
+      id: makeTimelineId("ov"),
+      xPct: Math.min(90, item.xPct + 4),
+      yPct: Math.min(90, item.yPct + 4),
+    };
+    timelineState.overlays.push(copy);
+    timelineState.selected = { type: "overlay", id: copy.id };
+    timelineState.dirty = true;
+  } else if (sel.type === "text") {
+    const item = timelineState.textOverlays.find((t) => t.id === sel.id);
+    if (!item) return;
+    pushUndoSnapshot();
+    const dur = Math.max(0.5, item.endSec - item.startSec);
+    const total = getTimelineDuration();
+    const newStart = Math.min(Math.max(0, total - 0.5), item.endSec + 0.1);
+    const copy = {
+      ...item,
+      id: makeTimelineId("txt"),
+      startSec: Number(newStart.toFixed(2)),
+      endSec: Number(Math.min(Math.max(total, newStart + dur), newStart + dur).toFixed(2)),
+    };
+    timelineState.textOverlays.push(copy);
+    timelineState.selected = { type: "text", id: copy.id };
+    timelineState.dirty = true;
+  }
+  renderManualTimeline();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  applyRbacUi();
+}
+
+function moveSelectedClip(delta) {
+  const sel = timelineState.selected;
+  if (sel?.type !== "clip") return;
+  const idx = timelineState.clips.findIndex((c) => c.id === sel.id);
+  const target = idx + delta;
+  if (idx === -1 || target < 0 || target >= timelineState.clips.length) return;
+  pushUndoSnapshot();
+  const [item] = timelineState.clips.splice(idx, 1);
+  timelineState.clips.splice(target, 0, item);
+  timelineState.dirty = true;
+  renderManualTimeline();
+  syncVideoElementToPlayhead(true);
+  updateTimelineToolbarState();
+}
+
+function addTextOverlayAtPlayhead() {
+  const total = Math.max(1, getTimelineDuration());
+  pushUndoSnapshot();
+  const start = Number(Math.min(Math.max(0, timelineState.playheadSec), Math.max(0, total - 0.5)).toFixed(2));
+  const end = Number(Math.min(total, start + 3.0).toFixed(2));
+  const overlay = {
+    id: makeTimelineId("txt"),
+    text: "Tiêu đề của bạn",
+    startSec: start,
+    endSec: Math.max(start + 0.5, end),
+    xPct: 50,
+    yPct: 80,
+    fontSize: 44,
+    fontName: "",
+    color: "#FFFFFF",
+    bgColor: "#000000",
+    bgOpacity: 0.5,
+    strokeColor: "#000000",
+    strokeWidth: 0,
+    shadow: true,
+    align: "center",
+    animation: "none",
+    bold: true,
+  };
+  timelineState.textOverlays.push(overlay);
+  timelineState.selected = { type: "text", id: overlay.id };
+  timelineState.dirty = true;
+  switchInspectorTab("manual");
+  renderManualTimeline();
+  renderStageOverlays();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  applyRbacUi();
+  showToast("Đã thêm lớp chữ! Bạn có thể kéo thả chữ trực tiếp trên màn hình xem trước.", "ok");
+}
+
+function addAudioTrackToTimeline() {
+  const bgmList = timelineAssetsCache.bgm?.length ? timelineAssetsCache.bgm : localAiAssets.bgm || [];
+  if (!bgmList.length) {
+    showToast("Chưa có file nhạc mẫu trong thư mục assets/bgm/.", "warn");
+    return;
+  }
+  pushUndoSnapshot();
+  const total = Math.max(2, getTimelineDuration());
+  const track = {
+    id: makeTimelineId("aud"),
+    sourcePath: bgmList[0],
+    label: bgmList[0],
+    kind: "bgm",
+    startSec: 0,
+    trimStartSec: 0,
+    durationSec: Number(total.toFixed(2)),
+    volume: 0.25,
+    fadeInSec: 0.5,
+    fadeOutSec: 0.8,
+    loop: true,
+  };
+  timelineState.audioTracks.push(track);
+  timelineState.selected = { type: "audio", id: track.id };
+  timelineState.dirty = true;
+  switchInspectorTab("manual");
+  renderManualTimeline();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  applyRbacUi();
+  showToast(`Đã thêm nhạc nền '${bgmList[0]}'.`, "ok");
+}
+
+function insertFreezeFrameAtPlayhead() {
+  const range = findClipRangeAtTime(timelineState.playheadSec);
+  if (!range) return;
+  stopTimelinePlayback();
+  pushUndoSnapshot();
+  const srcT = range.clip.startSec + (timelineState.playheadSec - range.tlStart) * range.clip.speed;
+  const freezeClip = {
+    ...createDefaultClip(range.clip.sourcePath, range.clip.sourceDurationSec, `❄ Freeze ${srcT.toFixed(1)}s`),
+    startSec: Number(Math.max(0, srcT).toFixed(3)),
+    endSec: Number(Math.min(range.clip.sourceDurationSec, srcT + 2.0).toFixed(3)),
+    freezeFrame: true,
+    muted: true,
+    rotation: range.clip.rotation,
+    flipH: range.clip.flipH,
+    filterPreset: range.clip.filterPreset,
+  };
+  if (freezeClip.endSec - freezeClip.startSec < 0.2) {
+    freezeClip.endSec = freezeClip.startSec + 2.0;
+  }
+  timelineState.clips.splice(range.index + 1, 0, freezeClip);
+  timelineState.selected = { type: "clip", id: freezeClip.id };
+  timelineState.dirty = true;
+  switchInspectorTab("manual");
+  renderManualTimeline();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  showToast("Đã chèn khung đóng băng 2s sau clip hiện tại!", "ok");
+}
+
+function detachAudioFromSelectedClip() {
+  const sel = timelineState.selected;
+  if (sel?.type !== "clip") return;
+  const r = computeClipRanges().find((it) => it.clip.id === sel.id);
+  if (!r) return;
+  pushUndoSnapshot();
+  r.clip.muted = true;
+  const track = {
+    id: makeTimelineId("aud"),
+    sourcePath: r.clip.sourcePath,
+    label: `🔊 Tách: ${r.clip.label}`,
+    kind: "detached",
+    startSec: Number(r.tlStart.toFixed(2)),
+    trimStartSec: Number(r.clip.startSec.toFixed(2)),
+    durationSec: Number(r.dur.toFixed(2)),
+    volume: 1.0,
+    fadeInSec: 0.1,
+    fadeOutSec: 0.1,
+    loop: false,
+  };
+  timelineState.audioTracks.push(track);
+  timelineState.selected = { type: "audio", id: track.id };
+  timelineState.dirty = true;
+  switchInspectorTab("manual");
+  renderManualTimeline();
+  renderManualInspector();
+  syncVideoElementToPlayhead(false);
+  showToast("Đã tách riêng âm thanh ra track Audio để cắt/chỉnh độc lập!", "ok");
+}
+
+function addBlurOverlayAtPlayhead() {
+  const total = Math.max(1, getTimelineDuration());
+  pushUndoSnapshot();
+  const start = Number(Math.min(Math.max(0, timelineState.playheadSec), Math.max(0, total - 0.5)).toFixed(2));
+  const end = Number(Math.min(total, start + 3.0).toFixed(2));
+  const ov = {
+    id: makeTimelineId("ov"),
+    kind: "blur",
+    sourcePath: "",
+    label: "Vùng làm mờ",
+    startSec: start,
+    endSec: Math.max(start + 0.5, end),
+    xPct: 50,
+    yPct: 45,
+    widthPct: 30,
+    heightPct: 22,
+    opacity: 1.0,
+    blurStrength: 18,
+  };
+  timelineState.overlays.push(ov);
+  timelineState.selected = { type: "overlay", id: ov.id };
+  timelineState.dirty = true;
+  switchInspectorTab("manual");
+  renderManualTimeline();
+  renderStageOverlays();
+  renderManualInspector();
+  updateTimelineToolbarState();
+  showToast("Đã thêm vùng che mờ! Kéo thả & kéo góc xanh để chỉnh vùng cần che.", "ok");
+}
+
+async function uploadAndAddOverlayImage(file) {
+  if (!file) return;
+  const formData = new FormData();
+  formData.append("file", file);
+  showToast(`Đang tải ảnh phủ '${file.name}'...`, "info");
+  try {
+    const res = await fetch(buildUrl("/api/studio/overlay/upload"), {
+      method: "POST",
+      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    await loadTimelineAssets();
+    const total = Math.max(1, getTimelineDuration());
+    pushUndoSnapshot();
+    const start = Number(Math.min(Math.max(0, timelineState.playheadSec), Math.max(0, total - 0.5)).toFixed(2));
+    const end = Number(Math.min(total, start + 4.0).toFixed(2));
+    const ov = {
+      id: makeTimelineId("ov"),
+      kind: "image",
+      sourcePath: data.relative_path,
+      label: data.filename,
+      startSec: start,
+      endSec: Math.max(start + 0.5, end),
+      xPct: 78,
+      yPct: 16,
+      widthPct: 24,
+      heightPct: 18,
+      opacity: 1.0,
+      blurStrength: 16,
+    };
+    timelineState.overlays.push(ov);
+    timelineState.selected = { type: "overlay", id: ov.id };
+    timelineState.dirty = true;
+    switchInspectorTab("manual");
+    renderManualTimeline();
+    renderStageOverlays();
+    renderManualInspector();
+    showToast(`Đã chèn ảnh/logo '${data.filename}'! Kéo thả trực tiếp trên màn hình.`, "ok");
+  } catch (err) {
+    showToast(`Lỗi tải ảnh phủ: ${err.message}`, "err");
+  } finally {
+    if (els.overlayUploadInput) els.overlayUploadInput.value = "";
+  }
+}
+
+async function addSfxTrackAtPlayhead() {
+  if (!timelineAssetsCache.sfx?.length) await loadTimelineAssets();
+  const sfxList = timelineAssetsCache.sfx || [];
+  if (!sfxList.length) {
+    showToast("Chưa có file hiệu ứng trong assets/sfx/.", "warn");
+    return;
+  }
+  pushUndoSnapshot();
+  const start = Number(Math.max(0, timelineState.playheadSec).toFixed(2));
+  const track = {
+    id: makeTimelineId("aud"),
+    sourcePath: sfxList[0],
+    label: `SFX: ${sfxList[0]}`,
+    kind: "sfx",
+    startSec: start,
+    trimStartSec: 0,
+    durationSec: 1.5,
+    volume: 0.7,
+    fadeInSec: 0.05,
+    fadeOutSec: 0.2,
+    loop: false,
+  };
+  timelineState.audioTracks.push(track);
+  timelineState.selected = { type: "audio", id: track.id };
+  timelineState.dirty = true;
+  switchInspectorTab("manual");
+  renderManualTimeline();
+  renderManualInspector();
+  showToast(`Đã chèn SFX '${sfxList[0]}' tại ${start.toFixed(1)}s.`, "ok");
+}
+
+async function runAutoCaptionsToTimeline() {
+  if (!timelineState.clips.length) return;
+  stopTimelinePlayback();
+  if (els.btnTimelineAutoCaptions) els.btnTimelineAutoCaptions.disabled = true;
+  showToast("Đang nhận diện giọng nói Whisper AI để tạo phụ đề...", "info");
+  try {
+    const { data } = await apiFetch(
+      "/api/studio/timeline/auto-captions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          clips: timelineState.clips.map((c) => ({
+            id: c.id,
+            source_path: c.sourcePath,
+            start_sec: Number(c.startSec),
+            end_sec: Number(c.endSec),
+            speed: Number(c.speed || 1),
+            reverse: Boolean(c.reverse),
+          })),
+          language: "vi",
+          max_words_per_caption: 6,
+        }),
+      },
+      { timeoutMs: 180000 }
+    );
+    const caps = data.captions || [];
+    if (!caps.length) {
+      showToast("Không phát hiện lời thoại rõ ràng trong video (bạn có thể nhấn 'T+ Chữ' để tự thêm).", "info");
+      return;
+    }
+    pushUndoSnapshot();
+    timelineState.textOverlays.push(...caps);
+    timelineState.selected = { type: "text", id: caps[0].id };
+    timelineState.dirty = true;
+    switchInspectorTab("manual");
+    renderManualTimeline();
+    renderStageOverlays();
+    renderManualInspector();
+    showToast(`Đã tạo ${caps.length} dòng phụ đề tự động (${data.backend})! Nhấp từng dòng để sửa chữ.`, "ok");
+  } catch (err) {
+    showToast(`Lỗi tạo phụ đề AI: ${err.message}`, "err");
+  } finally {
+    updateTimelineToolbarState();
+  }
+}
+
+async function toggleVoiceoverRecording() {
+  if (voiceRecorder && voiceRecorder.state === "recording") {
+    voiceRecorder.stop();
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    showToast("Trình duyệt không hỗ trợ thu âm Micro trực tiếp.", "err");
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    voiceChunks = [];
+    voiceRecordStartSec = timelineState.playheadSec;
+    voiceRecorder = new MediaRecorder(stream);
+    voiceRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) voiceChunks.push(ev.data);
+    };
+    voiceRecorder.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      if (els.btnTimelineRecordVoice) {
+        els.btnTimelineRecordVoice.classList.remove("recording");
+        els.btnTimelineRecordVoice.textContent = "🎙 Thu âm";
+      }
+      const blob = new Blob(voiceChunks, { type: "audio/webm" });
+      if (!blob.size) return;
+      const fd = new FormData();
+      fd.append("file", blob, `voiceover_${Date.now()}.webm`);
+      showToast("Đang lưu bản thu âm...", "info");
+      try {
+        const res = await fetch(buildUrl("/api/studio/audio/upload"), {
+          method: "POST",
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+          body: fd,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        pushUndoSnapshot();
+        const track = {
+          id: makeTimelineId("aud"),
+          sourcePath: data.relative_path,
+          label: `🎙 ${data.filename}`,
+          kind: "voiceover",
+          startSec: Number(voiceRecordStartSec.toFixed(2)),
+          trimStartSec: 0,
+          durationSec: Math.max(0.5, Number(data.duration_sec || 3)),
+          volume: 1.0,
+          fadeInSec: 0.05,
+          fadeOutSec: 0.1,
+          loop: false,
+        };
+        timelineState.audioTracks.push(track);
+        timelineState.selected = { type: "audio", id: track.id };
+        timelineState.dirty = true;
+        renderManualTimeline();
+        renderManualInspector();
+        showToast("Đã thêm bản thu âm lồng tiếng lên Timeline!", "ok");
+      } catch (err) {
+        showToast(`Lỗi lưu thu âm: ${err.message}`, "err");
+      }
+    };
+    voiceRecorder.start();
+    if (els.btnTimelineRecordVoice) {
+      els.btnTimelineRecordVoice.classList.add("recording");
+      els.btnTimelineRecordVoice.textContent = "■ Dừng thu";
+    }
+    showToast("Đang thu âm... Nhấn lại nút để dừng & thả vào Timeline.", "info");
+  } catch (err) {
+    showToast(`Không mở được Micro: ${err.message}`, "err");
+  }
+}
+
+async function extractCurrentCoverImage() {
+  const r = findClipRangeAtTime(timelineState.playheadSec);
+  const srcPath = r ? r.clip.sourcePath : activeVideoPath;
+  const srcTime = r ? r.clip.startSec + (timelineState.playheadSec - r.tlStart) * r.clip.speed : 0;
+  if (!srcPath) return;
+  try {
+    const { data } = await apiFetch("/api/studio/timeline/cover", {
+      method: "POST",
+      body: JSON.stringify({ video_path: srcPath, time_sec: Number(srcTime.toFixed(2)) }),
+    });
+    const url = buildMediaStreamUrl(data.output_path);
+    showToast(`Đã trích ảnh bìa '${data.filename}'!`, "ok");
+    window.open(url, "_blank", "noopener");
+  } catch (err) {
+    showToast(`Lỗi chụp ảnh bìa: ${err.message}`, "err");
+  }
+}
+
+async function saveProjectToServer() {
+  if (!timelineState.clips.length) {
+    showToast("Chưa có clip nào trên Timeline để lưu.", "warn");
+    return;
+  }
+  const defaultName = timelineState.projectName || mediaBasename(activeVideoPath || "Du an moi").replace(/\.[^.]+$/, "");
+  const name = window.prompt("Nhập tên dự án nháp:", defaultName);
+  if (!name || !name.trim()) return;
+  try {
+    const { data } = await apiFetch("/api/studio/timeline/projects", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: timelineState.projectId,
+        name: name.trim(),
+        state: {
+          activeVideoPath,
+          targetAspectRatio,
+          clips: timelineState.clips,
+          overlays: timelineState.overlays,
+          textOverlays: timelineState.textOverlays,
+          audioTracks: timelineState.audioTracks,
+          fitMode: timelineState.fitMode,
+          splitScreen: timelineState.splitScreen,
+          resolution: timelineState.resolution,
+          quality: timelineState.quality,
+          codec: timelineState.codec,
+          outputFormat: timelineState.outputFormat,
+          fps: timelineState.fps,
+        },
+      }),
+    });
+    timelineState.projectId = data.project_id;
+    timelineState.projectName = data.name;
+    autoSaveLocalDraft();
+    showToast(`Đã lưu dự án nháp '${data.name}'!`, "ok");
+  } catch (err) {
+    showToast(`Lỗi lưu dự án: ${err.message}`, "err");
+  }
+}
+
+async function refreshProjectsList() {
+  if (!els.projectsList) return;
+  try {
+    const { data } = await apiFetch("/api/studio/timeline/projects");
+    const items = data.projects || [];
+    els.projectsList.innerHTML = items.length
+      ? items
+          .map(
+            (p) => `
+          <div class="project-item-row">
+            <div class="project-item-meta">
+              <strong>${escapeHtml(p.name)}</strong>
+              <span>${p.clip_count} clip · ${p.overlay_count || 0} PIP · ${p.text_count} chữ</span>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-xs btn-load-proj" data-pid="${escapeHtml(p.project_id)}">Mở</button>
+              <button type="button" class="btn btn-danger-outline btn-xs btn-del-proj" data-pid="${escapeHtml(p.project_id)}">✕</button>
+            </div>
+          </div>`
+          )
+          .join("")
+      : '<p class="muted-sm">Chưa có dự án nháp nào được lưu.</p>';
+
+    els.projectsList.querySelectorAll(".btn-load-proj").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await loadProjectFromServer(btn.dataset.pid);
+        els.projectsPopover?.classList.add("hidden");
+      });
+    });
+    els.projectsList.querySelectorAll(".btn-del-proj").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await apiFetch(`/api/studio/timeline/projects/${encodeURIComponent(btn.dataset.pid)}`, { method: "DELETE" });
+        await refreshProjectsList();
+      });
+    });
+  } catch (err) {
+    els.projectsList.innerHTML = `<p class="muted-sm">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+async function loadProjectFromServer(projectId) {
+  try {
+    const { data } = await apiFetch(`/api/studio/timeline/projects/${encodeURIComponent(projectId)}`);
+    const st = data.state || {};
+    timelineState.projectId = data.project_id;
+    timelineState.projectName = data.name;
+    timelineState.clips = Array.isArray(st.clips) ? st.clips : [];
+    timelineState.overlays = Array.isArray(st.overlays) ? st.overlays : [];
+    timelineState.textOverlays = Array.isArray(st.textOverlays) ? st.textOverlays : [];
+    timelineState.audioTracks = Array.isArray(st.audioTracks) ? st.audioTracks : [];
+    timelineState.fitMode = st.fitMode || "crop";
+    timelineState.splitScreen = st.splitScreen || "none";
+    timelineState.resolution = st.resolution || "1080p";
+    timelineState.quality = st.quality || "high";
+    timelineState.codec = st.codec || "h264";
+    timelineState.outputFormat = st.outputFormat || "mp4";
+    timelineState.fps = Number(st.fps || 30);
+    timelineState.playheadSec = 0;
+    timelineState.selected = timelineState.clips[0] ? { type: "clip", id: timelineState.clips[0].id } : null;
+    timelineState.dirty = true;
+    if (st.targetAspectRatio) setTargetAspectRatio(st.targetAspectRatio);
+    syncExportSettingControls();
+    if (st.activeVideoPath || timelineState.clips[0]?.sourcePath) {
+      activeVideoPath = st.activeVideoPath || timelineState.clips[0].sourcePath;
+      loadVideoIntoPlayer(activeVideoPath, "source", 0);
+      fetchWaveformForMedia(activeVideoPath);
+    }
+    fitTimelineZoomToViewport();
+    switchInspectorTab("manual");
+    renderManualTimeline();
+    renderManualInspector();
+    syncVideoElementToPlayhead(true);
+    updateTimelineToolbarState();
+    applyRbacUi();
+    showToast(`Đã mở dự án '${data.name}'!`, "ok");
+  } catch (err) {
+    showToast(`Lỗi mở dự án: ${err.message}`, "err");
+  }
+}
+
+function resetManualTimeline() {
+  if (!activeVideoPath) return;
+  stopTimelinePlayback();
+  const norm = normalizeMediaPath(activeVideoPath);
+  const dur = sourceMetaCache.get(norm)?.durationSec || els.studioVideoPlayer?.duration || 0;
+  if (dur > 0) {
+    initTimelineFromVideo(activeVideoPath, dur, { force: true });
+    loadVideoIntoPlayer(activeVideoPath, "source", 0);
+    showToast("Đã khôi phục Timeline về video gốc.", "info");
+  }
+}
+
+function renderStageOverlays() {
+  const layer = els.stageOverlayLayer;
+  if (!layer) return;
+  if (activeViewMode !== "source") {
+    layer.innerHTML = "";
+    return;
+  }
+  const t = timelineState.playheadSec;
+  const activeClipRange = findClipRangeAtTime(t);
+  const frameH = els.previewCanvasFrame?.clientHeight || 400;
+  const previewScale = Math.max(0.22, frameH / 1280);
+  const parts = [];
+
+  if (activeClipRange?.clip?.vignette) {
+    parts.push(`<div class="stage-vignette-layer" aria-hidden="true"></div>`);
+  }
+
+  if (!timelineState.trackFlags.overlayHidden) {
+    const visibleOvs = timelineState.overlays.filter((ov) => t >= ov.startSec && t <= ov.endSec);
+    for (const ov of visibleOvs) {
+      const sel = timelineState.selected?.type === "overlay" && timelineState.selected.id === ov.id ? "selected" : "";
+      const opacity = Math.max(0, Math.min(1, Number(ov.opacity ?? 1)));
+      if (ov.kind === "blur") {
+        parts.push(
+          `<div class="stage-pip-item blur-box ${sel}" data-pip-id="${escapeHtml(ov.id)}" style="left:${ov.xPct}%;top:${ov.yPct}%;width:${ov.widthPct}%;height:${ov.heightPct}%;backdrop-filter:blur(${Math.max(4, Math.round(ov.blurStrength * 0.7))}px);">` +
+          `<div class="pip-resize-handle" data-pip-resize="${escapeHtml(ov.id)}"></div></div>`
+        );
+      } else {
+        const srcUrl = buildMediaStreamUrl(ov.sourcePath);
+        parts.push(
+          `<div class="stage-pip-item ${sel}" data-pip-id="${escapeHtml(ov.id)}" style="left:${ov.xPct}%;top:${ov.yPct}%;width:${ov.widthPct}%;height:${ov.heightPct}%;opacity:${opacity};">` +
+          `<img src="${escapeHtml(srcUrl)}" alt="${escapeHtml(ov.label || "PIP")}" />` +
+          `<div class="pip-resize-handle" data-pip-resize="${escapeHtml(ov.id)}"></div></div>`
+        );
+      }
+    }
+  }
+
+  if (!timelineState.trackFlags.textHidden) {
+    const visibleTxts = timelineState.textOverlays.filter((ov) => t >= ov.startSec && t <= ov.endSec);
+    for (const ov of visibleTxts) {
+      const sel = timelineState.selected?.type === "text" && timelineState.selected.id === ov.id ? "selected" : "";
+      const bgAlpha = Math.max(0, Math.min(1, Number(ov.bgOpacity ?? 0.45)));
+      const bgHex = ov.bgColor || "#000000";
+      const r = parseInt(bgHex.slice(1, 3) || "0", 16);
+      const g = parseInt(bgHex.slice(3, 5) || "0", 16);
+      const b = parseInt(bgHex.slice(5, 7) || "0", 16);
+      const pxSize = Math.max(12, Math.round(Number(ov.fontSize || 44) * previewScale));
+      const strokeW = Number(ov.strokeWidth || 0);
+      const strokeCss = strokeW > 0 ? `-webkit-text-stroke:${Math.max(0.5, strokeW * 0.35).toFixed(1)}px ${escapeHtml(ov.strokeColor || "#000000")};paint-order:stroke fill;` : "";
+      const shadowCss = ov.shadow !== false ? "text-shadow:0 2px 6px rgba(0,0,0,0.65);" : "";
+      const animCls = ov.animation && ov.animation !== "none" ? `anim-${escapeHtml(ov.animation)}` : "";
+      const fontCss = ov.fontName ? `font-family:'${escapeHtml(ov.fontName.replace(/\.(ttf|otf)$/i, ""))}',sans-serif;` : "";
+      parts.push(
+        `<div class="stage-text-item ${sel} ${animCls}" data-ov-id="${escapeHtml(ov.id)}" style="left:${ov.xPct}%;top:${ov.yPct}%;font-size:${pxSize}px;color:${escapeHtml(ov.color || "#FFFFFF")};font-weight:${ov.bold ? "700" : "500"};text-align:${escapeHtml(ov.align || "center")};background:rgba(${r},${g},${b},${bgAlpha});${strokeCss}${shadowCss}${fontCss}">${escapeHtml(ov.text)}</div>`
+      );
+    }
+  }
+
+  layer.innerHTML = parts.join("");
+
+  // Bind PIP drag & corner resize
+  layer.querySelectorAll(".stage-pip-item").forEach((el) => {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = el.dataset.pipId;
+      const ov = timelineState.overlays.find((item) => item.id === id);
+      if (!ov) return;
+      timelineState.selected = { type: "overlay", id };
+      switchInspectorTab("manual");
+      renderManualInspector();
+      const isResize = Boolean(e.target.closest(".pip-resize-handle"));
+      const rect = layer.getBoundingClientRect();
+      pushUndoSnapshot();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origX = ov.xPct;
+      const origY = ov.yPct;
+      const origW = ov.widthPct;
+      const origH = ov.heightPct;
+
+      const onMove = (ev) => {
+        const dxPct = ((ev.clientX - startX) / Math.max(1, rect.width)) * 100;
+        const dyPct = ((ev.clientY - startY) / Math.max(1, rect.height)) * 100;
+        if (isResize) {
+          ov.widthPct = Number(Math.max(8, Math.min(95, origW + dxPct * 1.4)).toFixed(1));
+          ov.heightPct = Number(Math.max(6, Math.min(90, origH + dyPct * 1.4)).toFixed(1));
+          el.style.width = `${ov.widthPct}%`;
+          el.style.height = `${ov.heightPct}%`;
+        } else {
+          ov.xPct = Number(Math.max(4, Math.min(96, origX + dxPct)).toFixed(1));
+          ov.yPct = Number(Math.max(4, Math.min(96, origY + dyPct)).toFixed(1));
+          el.style.left = `${ov.xPct}%`;
+          el.style.top = `${ov.yPct}%`;
+        }
+        timelineState.dirty = true;
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        renderStageOverlays();
+        renderManualInspector();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+  });
+
+  // Bind Text drag
+  layer.querySelectorAll(".stage-text-item").forEach((el) => {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = el.dataset.ovId;
+      const ov = timelineState.textOverlays.find((item) => item.id === id);
+      if (!ov) return;
+      timelineState.selected = { type: "text", id };
+      switchInspectorTab("manual");
+      renderManualInspector();
+      renderStageOverlays();
+
+      const rect = layer.getBoundingClientRect();
+      pushUndoSnapshot();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origX = ov.xPct;
+      const origY = ov.yPct;
+
+      const onMove = (ev) => {
+        const dxPct = ((ev.clientX - startX) / Math.max(1, rect.width)) * 100;
+        const dyPct = ((ev.clientY - startY) / Math.max(1, rect.height)) * 100;
+        ov.xPct = Number(Math.max(4, Math.min(96, origX + dxPct)).toFixed(1));
+        ov.yPct = Number(Math.max(4, Math.min(96, origY + dyPct)).toFixed(1));
+        timelineState.dirty = true;
+        el.style.left = `${ov.xPct}%`;
+        el.style.top = `${ov.yPct}%`;
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+  });
+}
+
+function renderManualTimeline() {
+  const ranges = computeClipRanges();
+  const total = getTimelineDuration();
+  const pxPerSec = timelineState.zoomPxPerSec;
+  const widthPx = Math.max(els.timelineScrollArea?.clientWidth || 680, Math.ceil((total + 1.5) * pxPerSec));
+
+  if (els.timelineCanvas) els.timelineCanvas.style.width = `${widthPx}px`;
+  if (els.timelineTimecode) {
+    els.timelineTimecode.textContent = `${formatTime(timelineState.playheadSec)} / ${formatTime(total)}`;
+  }
+  if (els.studioPlanSummary) {
+    const editedTag = timelineState.dirty ? " · Đã chỉnh sửa" : "";
+    els.studioPlanSummary.textContent = `${ranges.length} clip · ${timelineState.textOverlays.length} chữ · ${timelineState.audioTracks.length} nhạc · ${total.toFixed(1)}s${editedTag}`;
+  }
+
+  // Dynamic ruler ticks
+  if (els.timelineRuler) {
+    const majorStep = pxPerSec >= 90 ? 1 : pxPerSec >= 45 ? 2 : pxPerSec >= 25 ? 5 : 10;
+    const minorStep = majorStep >= 5 ? 1 : 0.5;
+    const ticks = [];
+    const maxSec = Math.ceil(widthPx / pxPerSec);
+    for (let s = 0; s <= maxSec; s += minorStep) {
+      const x = s * pxPerSec;
+      const isMajor = Math.abs(s % majorStep) < 0.001;
+      if (isMajor) {
+        ticks.push(`<div class="ruler-tick" style="left:${x.toFixed(1)}px;">${formatClockShort(s)}</div>`);
+      } else {
+        ticks.push(`<div class="ruler-tick minor" style="left:${x.toFixed(1)}px;"></div>`);
+      }
+    }
+    els.timelineRuler.innerHTML = ticks.join("");
+  }
+
+  if (els.timelinePlayhead) {
+    els.timelinePlayhead.style.left = `${(timelineState.playheadSec * pxPerSec).toFixed(1)}px`;
+  }
+
+  // Video track clips with filmstrips, trim handles & transition badges
+  if (els.timelineTrackSegments) {
+    els.timelineTrackSegments.innerHTML = ranges
+      .map(({ clip, index, tlStart, dur }) => {
+        const left = tlStart * pxPerSec;
+        const w = Math.max(22, dur * pxPerSec);
+        const selCls = timelineState.selected?.type === "clip" && timelineState.selected.id === clip.id ? "selected" : "";
+        const stripUrl = getFilmstripUrl(clip.sourcePath);
+        const bgStyle = stripUrl ? `background-image:url('${stripUrl.replace(/'/g, "%27")}');` : "";
+        const speedTag = Math.abs(clip.speed - 1) > 0.01 ? `<span class="tl-clip-badge">${clip.speed}x</span>` : "";
+        const muteTag = clip.muted ? `<span class="tl-clip-badge">🔇</span>` : "";
+        const revTag = clip.reverse ? `<span class="tl-clip-badge">⏪</span>` : "";
+        const freezeTag = clip.freezeFrame ? `<span class="tl-clip-badge">❄</span>` : "";
+        const lockedCls = timelineState.trackFlags.videoLocked ? "track-locked" : "";
+        const transBtn = index > 0
+          ? `<button type="button" class="tl-trans-badge ${clip.transitionIn !== "none" ? "has-trans" : ""}" data-trans-clip="${escapeHtml(clip.id)}" title="Chuyển cảnh vào clip này">◆</button>`
+          : "";
+        return `
+        <div class="tl-clip ${selCls} ${lockedCls}" draggable="${!timelineState.trackFlags.videoLocked}" style="left:${left.toFixed(1)}px;width:${w.toFixed(1)}px;${bgStyle}" data-clip-id="${escapeHtml(clip.id)}" title="${escapeHtml(clip.label)} (${clip.startSec.toFixed(2)}s → ${clip.endSec.toFixed(2)}s)">
+          ${transBtn}
+          <div class="clip-handle clip-handle-left" data-trim="left" data-clip-id="${escapeHtml(clip.id)}" title="Kéo để cắt đầu"></div>
+          <div class="tl-clip-meta">
+            <span class="tl-clip-name">${escapeHtml(clip.label)}</span>
+            <span class="tl-clip-badge">${dur.toFixed(1)}s</span>
+            ${speedTag}${muteTag}${revTag}${freezeTag}
+          </div>
+          <div class="clip-handle clip-handle-right" data-trim="right" data-clip-id="${escapeHtml(clip.id)}" title="Kéo để cắt đuôi"></div>
+        </div>`;
+      })
+      .join("");
+
+    // HTML5 Drag & Drop clip reordering
+    els.timelineTrackSegments.querySelectorAll(".tl-clip").forEach((el) => {
+      el.addEventListener("dragstart", (e) => {
+        if (timelineState.trackFlags.videoLocked) { e.preventDefault(); return; }
+        draggingClipId = el.dataset.clipId;
+        el.classList.add("dragging");
+        e.dataTransfer?.setData("text/plain", draggingClipId);
+      });
+      el.addEventListener("dragend", () => {
+        draggingClipId = null;
+        els.timelineTrackSegments.querySelectorAll(".tl-clip").forEach((c) => {
+          c.classList.remove("dragging", "drag-over");
+        });
+      });
+      el.addEventListener("dragover", (e) => {
+        if (!draggingClipId || draggingClipId === el.dataset.clipId) return;
+        e.preventDefault();
+        el.classList.add("drag-over");
+      });
+      el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+      el.addEventListener("drop", (e) => {
+        e.preventDefault();
+        el.classList.remove("drag-over");
+        const targetId = el.dataset.clipId;
+        if (!draggingClipId || !targetId || draggingClipId === targetId) return;
+        const fromIdx = timelineState.clips.findIndex((c) => c.id === draggingClipId);
+        const toIdx = timelineState.clips.findIndex((c) => c.id === targetId);
+        if (fromIdx === -1 || toIdx === -1) return;
+        pushUndoSnapshot();
+        const [moved] = timelineState.clips.splice(fromIdx, 1);
+        timelineState.clips.splice(toIdx, 0, moved);
+        timelineState.dirty = true;
+        draggingClipId = null;
+        renderManualTimeline();
+        syncVideoElementToPlayhead(true);
+        showToast("Đã đổi vị trí clip trên Timeline!", "ok");
+      });
+    });
+
+    els.timelineTrackSegments.querySelectorAll(".tl-clip").forEach((el) => {
+      el.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".clip-handle") || e.target.closest(".tl-trans-badge")) return;
+        const clipId = el.dataset.clipId;
+        const r = ranges.find((item) => item.clip.id === clipId);
+        if (!r) return;
+        stopTimelinePlayback();
+        timelineState.selected = { type: "clip", id: clipId };
+        const laneRect = els.timelineTrackSegments.getBoundingClientRect();
+        const clickSec = (e.clientX - laneRect.left) / pxPerSec;
+        timelineState.playheadSec = Math.max(0, Math.min(total, clickSec));
+        switchInspectorTab("manual");
+        renderManualTimeline();
+        renderManualInspector();
+        syncVideoElementToPlayhead(true);
+        updateTimelineToolbarState();
+      });
+    });
+
+    els.timelineTrackSegments.querySelectorAll(".tl-trans-badge").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const clip = timelineState.clips.find((c) => c.id === btn.dataset.transClip);
+        if (!clip) return;
+        pushUndoSnapshot();
+        const keys = TRANSITION_OPTIONS.map(([k]) => k);
+        const curIdx = keys.indexOf(clip.transitionIn);
+        clip.transitionIn = keys[(curIdx + 1) % keys.length];
+        timelineState.selected = { type: "clip", id: clip.id };
+        timelineState.dirty = true;
+        switchInspectorTab("manual");
+        renderManualTimeline();
+        renderManualInspector();
+        showToast(`Chuyển cảnh: ${TRANSITION_OPTIONS.find(([k]) => k === clip.transitionIn)?.[1] || clip.transitionIn}`, "info");
+      });
+    });
+
+    els.timelineTrackSegments.querySelectorAll(".clip-handle").forEach((handle) => {
+      handle.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        stopTimelinePlayback();
+        const clipId = handle.dataset.clipId;
+        const side = handle.dataset.trim;
+        const clip = timelineState.clips.find((c) => c.id === clipId);
+        if (!clip) return;
+        timelineState.selected = { type: "clip", id: clipId };
+        pushUndoSnapshot();
+        const startX = e.clientX;
+        const origStart = clip.startSec;
+        const origEnd = clip.endSec;
+
+        const onMove = (ev) => {
+          const deltaTl = (ev.clientX - startX) / pxPerSec;
+          const deltaSrc = deltaTl * clip.speed;
+          if (side === "left") {
+            clip.startSec = Number(Math.max(0, Math.min(origEnd - TIMELINE_MIN_CLIP_DUR, origStart + deltaSrc)).toFixed(3));
+            const r = computeClipRanges().find((it) => it.clip.id === clipId);
+            if (r) timelineState.playheadSec = r.tlStart;
+          } else {
+            clip.endSec = Number(Math.min(clip.sourceDurationSec, Math.max(origStart + TIMELINE_MIN_CLIP_DUR, origEnd + deltaSrc)).toFixed(3));
+            const r = computeClipRanges().find((it) => it.clip.id === clipId);
+            if (r) timelineState.playheadSec = Math.max(r.tlStart, r.tlEnd - 0.02);
+          }
+          timelineState.dirty = true;
+          renderManualTimeline();
+          syncVideoElementToPlayhead(true);
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          renderManualInspector();
+          updateTimelineToolbarState();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+    });
+  }
+
+  // Overlay / PIP / Blur track
+  if (els.timelineTrackOverlays) {
+    if (!timelineState.overlays.length) {
+      els.timelineTrackOverlays.innerHTML = `<span class="tl-sub-chip" style="display:inline-flex;margin:3px 6px;">Nhấn "🖼+ PIP" hoặc "▦+ Che mờ"</span>`;
+    } else {
+      els.timelineTrackOverlays.innerHTML = timelineState.overlays
+        .map((ov) => {
+          const left = ov.startSec * pxPerSec;
+          const w = Math.max(26, (ov.endSec - ov.startSec) * pxPerSec);
+          const selCls = timelineState.selected?.type === "overlay" && timelineState.selected.id === ov.id ? "selected" : "";
+          const kindCls = ov.kind === "blur" ? "blur-kind" : "";
+          const icon = ov.kind === "blur" ? "▦" : "🖼";
+          return `
+          <div class="tl-overlay-clip ${kindCls} ${selCls}" style="left:${left.toFixed(1)}px;width:${w.toFixed(1)}px;" data-ov-id="${escapeHtml(ov.id)}" title="${escapeHtml(ov.label || ov.kind)}">
+            <div class="clip-handle clip-handle-left" data-ov-trim="left" data-ov-id="${escapeHtml(ov.id)}"></div>
+            <span>${icon} ${escapeHtml(ov.label || ov.kind)}</span>
+            <div class="clip-handle clip-handle-right" data-ov-trim="right" data-ov-id="${escapeHtml(ov.id)}"></div>
+          </div>`;
+        })
+        .join("");
+      bindBlockDragAndResize(els.timelineTrackOverlays, ".tl-overlay-clip", "ov", timelineState.overlays, "overlay");
+    }
+  }
+
+  // Text overlay track
+  if (els.timelineTrackScenes) {
+    if (!timelineState.textOverlays.length) {
+      els.timelineTrackScenes.innerHTML = `<span class="tl-sub-chip" style="display:inline-flex;margin:3px 6px;">Nhấn "T+ Chữ" hoặc "💬 Phụ đề AI"</span>`;
+    } else {
+      els.timelineTrackScenes.innerHTML = timelineState.textOverlays
+        .map((ov) => {
+          const left = ov.startSec * pxPerSec;
+          const w = Math.max(26, (ov.endSec - ov.startSec) * pxPerSec);
+          const selCls = timelineState.selected?.type === "text" && timelineState.selected.id === ov.id ? "selected" : "";
+          return `
+          <div class="tl-text-clip ${selCls}" style="left:${left.toFixed(1)}px;width:${w.toFixed(1)}px;" data-txt-id="${escapeHtml(ov.id)}" title="${escapeHtml(ov.text)} (${ov.startSec.toFixed(1)}s → ${ov.endSec.toFixed(1)}s)">
+            <div class="clip-handle clip-handle-left" data-txt-trim="left" data-txt-id="${escapeHtml(ov.id)}"></div>
+            <span>T · ${escapeHtml(ov.text)}</span>
+            <div class="clip-handle clip-handle-right" data-txt-trim="right" data-txt-id="${escapeHtml(ov.id)}"></div>
+          </div>`;
+        })
+        .join("");
+      bindBlockDragAndResize(els.timelineTrackScenes, ".tl-text-clip", "txt", timelineState.textOverlays, "text");
+    }
+  }
+
+  // Audio / BGM / SFX / Voiceover track + Real Waveform Canvas
+  if (els.timelineTrackAudio) {
+    const blocksHtml = timelineState.audioTracks
+      .map((tr) => {
+        const left = tr.startSec * pxPerSec;
+        const dur = Number(tr.durationSec || total || 5);
+        const w = Math.max(30, dur * pxPerSec);
+        const selCls = timelineState.selected?.type === "audio" && timelineState.selected.id === tr.id ? "selected" : "";
+        return `
+        <div class="tl-audio-clip ${selCls}" style="left:${left.toFixed(1)}px;width:${w.toFixed(1)}px;" data-aud-id="${escapeHtml(tr.id)}">
+          <span>${escapeHtml(tr.label || tr.sourcePath)} (${Math.round((tr.volume ?? 0.25) * 100)}%)</span>
+        </div>`;
+      })
+      .join("");
+    els.timelineTrackAudio.innerHTML = `<canvas id="timeline-waveform-canvas" class="waveform-canvas"></canvas>${blocksHtml}`;
+    els.timelineWaveformCanvas = document.getElementById("timeline-waveform-canvas");
+    drawMainWaveformCanvas();
+
+    els.timelineTrackAudio.querySelectorAll(".tl-audio-clip").forEach((el) => {
+      el.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        const audId = el.dataset.audId;
+        const tr = timelineState.audioTracks.find((a) => a.id === audId);
+        if (!tr) return;
+        timelineState.selected = { type: "audio", id: audId };
+        switchInspectorTab("manual");
+        pushUndoSnapshot();
+        const startX = e.clientX;
+        const origStart = Number(tr.startSec || 0);
+        const onMove = (ev) => {
+          const dt = (ev.clientX - startX) / pxPerSec;
+          tr.startSec = Number(Math.max(0, snapTime(origStart + dt, tr.id)).toFixed(2));
+          timelineState.dirty = true;
+          el.style.left = `${(tr.startSec * pxPerSec).toFixed(1)}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          renderManualTimeline();
+          renderManualInspector();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+    });
+  }
+  autoSaveLocalDraft();
+}
+
+function bindBlockDragAndResize(container, selector, prefix, list, typeName) {
+  const pxPerSec = timelineState.zoomPxPerSec;
+  container.querySelectorAll(selector).forEach((el) => {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = el.dataset[`${prefix}Id`];
+      const item = list.find((it) => it.id === id);
+      if (!item) return;
+      timelineState.selected = { type: typeName, id };
+      switchInspectorTab("manual");
+      const trimEl = e.target.closest(`[data-${prefix}-trim]`);
+      const trimSide = trimEl ? trimEl.dataset[`${prefix}Trim`] : null;
+      pushUndoSnapshot();
+      const startX = e.clientX;
+      const origStart = item.startSec;
+      const origEnd = item.endSec;
+
+      const onMove = (ev) => {
+        const dt = (ev.clientX - startX) / pxPerSec;
+        if (trimSide === "left") {
+          const cand = snapTime(Math.max(0, origStart + dt), item.id);
+          item.startSec = Number(Math.max(0, Math.min(origEnd - 0.3, cand)).toFixed(2));
+        } else if (trimSide === "right") {
+          const cand = snapTime(Math.max(0.3, origEnd + dt), item.id);
+          item.endSec = Number(Math.max(origStart + 0.3, cand).toFixed(2));
+        } else {
+          const dur = origEnd - origStart;
+          const ns = Math.max(0, snapTime(origStart + dt, item.id));
+          item.startSec = Number(ns.toFixed(2));
+          item.endSec = Number((ns + dur).toFixed(2));
+        }
+        timelineState.dirty = true;
+        renderManualTimeline();
+        renderStageOverlays();
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        renderManualInspector();
+        updateTimelineToolbarState();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+  });
+}
+
+function renderManualInspector() {
+  const body = els.manualInspectorBody;
+  if (!body) return;
+  const sel = timelineState.selected;
+
+  if (!sel || !timelineState.clips.length) {
+    if (els.manualInspectorTitle) els.manualInspectorTitle.textContent = "Thuộc tính Timeline";
+    body.innerHTML = `<p class="muted-sm" style="margin:0;">Chọn một video từ Thư viện hoặc nhấn vào một clip / chữ / nhạc trên Timeline để chỉnh sửa chi tiết.</p>`;
+    return;
+  }
+
+  if (sel.type === "clip") {
+    const clip = timelineState.clips.find((c) => c.id === sel.id);
+    if (!clip) return;
+    if (els.manualInspectorTitle) els.manualInspectorTitle.textContent = `Clip: ${clip.label}`;
+    const speedOpts = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    const transOptsHtml = TRANSITION_OPTIONS.map(
+      ([k, lbl]) => `<option value="${k}" ${clip.transitionIn === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`
+    ).join("");
+    const filterGridHtml = FILTER_LABELS.map(
+      ([k, lbl]) => `<button type="button" class="filter-chip-btn ${clip.filterPreset === k ? "active" : ""}" data-filter-preset="${k}">${escapeHtml(lbl)}</button>`
+    ).join("");
+    const speedPillsHtml = speedOpts
+      .map((sp) => `<button type="button" class="pill-btn ${Math.abs(clip.speed - sp) < 0.01 ? "active" : ""}" data-speed-pill="${sp}">${sp}x</button>`)
+      .join("");
+
+    body.innerHTML = `
+      <div class="manual-prop-group">
+        <div class="manual-prop-title">Cắt đoạn (Trim)</div>
+        <div class="inline-2">
+          <label class="field-sm"><span>Bắt đầu (s)</span><input id="mi-clip-start" type="number" step="0.1" min="0" max="${clip.sourceDurationSec}" value="${clip.startSec.toFixed(2)}" /></label>
+          <label class="field-sm"><span>Kết thúc (s)</span><input id="mi-clip-end" type="number" step="0.1" min="0.15" max="${clip.sourceDurationSec}" value="${clip.endSec.toFixed(2)}" /></label>
+        </div>
+        <div class="inline-2">
+          <button id="mi-btn-set-in" class="btn btn-outline btn-xs" type="button">Đặt đầu tại Playhead</button>
+          <button id="mi-btn-set-out" class="btn btn-outline btn-xs" type="button">Đặt cuối tại Playhead</button>
+        </div>
+        <div class="btn-row">
+          <button id="mi-btn-split" class="btn btn-outline btn-xs" type="button">✂ Tách</button>
+          <button id="mi-btn-dup" class="btn btn-outline btn-xs" type="button">⧉ Nhân bản</button>
+          <button id="mi-btn-del" class="btn btn-danger-outline btn-xs" type="button">🗑 Xóa</button>
+        </div>
+      </div>
+
+      <div class="manual-prop-group">
+        <div class="manual-prop-title">Tốc độ &amp; Phát</div>
+        <div class="speed-pills">${speedPillsHtml}</div>
+        <div class="range-row">
+          <label>Tốc độ</label>
+          <input id="mi-clip-speed" type="range" min="0.25" max="4" step="0.05" value="${clip.speed}" />
+          <span id="mi-clip-speed-val" class="range-val">${clip.speed.toFixed(2)}x</span>
+        </div>
+        <div class="inline-2">
+          <label class="check-row"><input id="mi-clip-reverse" type="checkbox" ${clip.reverse ? "checked" : ""} /><span>⏪ Tua ngược</span></label>
+          <label class="check-row"><input id="mi-clip-freeze" type="checkbox" ${clip.freezeFrame ? "checked" : ""} /><span>❄ Đóng băng</span></label>
+        </div>
+      </div>
+
+      <div class="manual-prop-group">
+        <div class="manual-prop-title">Âm lượng clip</div>
+        <div class="range-row">
+          <label>Âm lượng</label>
+          <input id="mi-clip-vol" type="range" min="0" max="2" step="0.05" value="${clip.volume}" />
+          <span id="mi-clip-vol-val" class="range-val">${Math.round(clip.volume * 100)}%</span>
+        </div>
+        <div class="inline-2">
+          <label class="check-row"><input id="mi-clip-mute" type="checkbox" ${clip.muted ? "checked" : ""} /><span>Tắt tiếng</span></label>
+          <button id="mi-btn-detach" class="btn btn-outline btn-xs" type="button">🔊 Tách tiếng</button>
+        </div>
+      </div>
+
+      <div class="manual-prop-group">
+        <div class="manual-prop-title">Bộ lọc &amp; Màu sắc nâng cao</div>
+        <div class="filter-preset-grid">${filterGridHtml}</div>
+        <div class="range-row"><label>Độ sáng</label><input id="mi-clip-bright" type="range" min="-0.5" max="0.5" step="0.02" value="${clip.brightness}" /><span id="mi-clip-bright-val" class="range-val">${clip.brightness.toFixed(2)}</span></div>
+        <div class="range-row"><label>Tương phản</label><input id="mi-clip-contrast" type="range" min="0.5" max="2" step="0.05" value="${clip.contrast}" /><span id="mi-clip-contrast-val" class="range-val">${clip.contrast.toFixed(2)}</span></div>
+        <div class="range-row"><label>Bão hòa</label><input id="mi-clip-sat" type="range" min="0" max="2.5" step="0.05" value="${clip.saturation}" /><span id="mi-clip-sat-val" class="range-val">${clip.saturation.toFixed(2)}</span></div>
+        <div class="range-row"><label>Nhiệt độ màu</label><input id="mi-clip-temp" type="range" min="-0.5" max="0.5" step="0.02" value="${clip.temperature || 0}" /><span id="mi-clip-temp-val" class="range-val">${Number(clip.temperature || 0).toFixed(2)}</span></div>
+        <div class="range-row"><label>Độ nét</label><input id="mi-clip-sharp" type="range" min="0" max="2" step="0.1" value="${clip.sharpen || 0}" /><span id="mi-clip-sharp-val" class="range-val">${Number(clip.sharpen || 0).toFixed(1)}</span></div>
+        <div class="range-row"><label>Film Grain</label><input id="mi-clip-grain" type="range" min="0" max="30" step="1" value="${clip.filmGrain || 0}" /><span id="mi-clip-grain-val" class="range-val">${Number(clip.filmGrain || 0)}</span></div>
+        <div class="inline-2">
+          <label class="check-row"><input id="mi-clip-vig" type="checkbox" ${clip.vignette ? "checked" : ""} /><span>Viền tối (Vignette)</span></label>
+          <label class="check-row"><input id="mi-clip-shake" type="checkbox" ${clip.shake ? "checked" : ""} /><span>Rung camera</span></label>
+        </div>
+        ${(timelineAssetsCache.luts || []).length ? `<label class="field-sm"><span>LUT (.cube)</span><select id="mi-clip-lut"><option value="">Không dùng</option>${timelineAssetsCache.luts.map((l) => `<option value="${escapeHtml(l)}" ${clip.lutPath === l ? "selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select></label>` : ""}
+      </div>
+
+      <div class="manual-prop-group">
+        <div class="manual-prop-title">Zoom, Pan, Xoay &amp; Phông xanh</div>
+        <div class="range-row"><label>Zoom</label><input id="mi-clip-zoom" type="range" min="1" max="3" step="0.05" value="${clip.zoom || 1}" /><span id="mi-clip-zoom-val" class="range-val">${Number(clip.zoom || 1).toFixed(2)}x</span></div>
+        <div class="range-row"><label>Dịch X</label><input id="mi-clip-panx" type="range" min="-50" max="50" step="2" value="${clip.panX || 0}" /><span id="mi-clip-panx-val" class="range-val">${Number(clip.panX || 0)}</span></div>
+        <div class="range-row"><label>Dịch Y</label><input id="mi-clip-pany" type="range" min="-50" max="50" step="2" value="${clip.panY || 0}" /><span id="mi-clip-pany-val" class="range-val">${Number(clip.panY || 0)}</span></div>
+        <div class="inline-2">
+          <button id="mi-btn-rotate" class="btn btn-outline btn-xs" type="button">↻ Xoay (${clip.rotation}°)</button>
+          <button id="mi-btn-flip" class="btn ${clip.flipH ? "btn-primary" : "btn-outline"} btn-xs" type="button">⇄ Lật ngang</button>
+        </div>
+        <label class="check-row"><input id="mi-clip-ck" type="checkbox" ${clip.chromaKeyEnabled ? "checked" : ""} /><span>Xóa phông xanh (Chroma Key)</span></label>
+        ${clip.chromaKeyEnabled ? `<div class="inline-2"><label class="field-sm"><span>Màu xóa</span><input id="mi-clip-ck-col" type="color" value="${escapeHtml(clip.chromaKeyColor || "#00FF00")}" /></label><label class="field-sm"><span>Màu nền</span><input id="mi-clip-ck-bg" type="color" value="${escapeHtml(clip.chromaKeyBgColor || "#111827")}" /></label></div><div class="range-row"><label>Độ nhạy</label><input id="mi-clip-ck-sim" type="range" min="0.05" max="0.6" step="0.02" value="${clip.chromaKeySimilarity ?? 0.25}" /><span id="mi-clip-ck-sim-val" class="range-val">${Number(clip.chromaKeySimilarity ?? 0.25).toFixed(2)}</span></div>` : ""}
+        <label class="field-sm"><span>Chuyển cảnh vào</span><select id="mi-clip-trans">${transOptsHtml}</select></label>
+        <div class="range-row"><label>Độ dài</label><input id="mi-clip-trans-dur" type="range" min="0.1" max="1.5" step="0.1" value="${clip.transitionDurationSec}" /><span id="mi-clip-trans-dur-val" class="range-val">${clip.transitionDurationSec.toFixed(1)}s</span></div>
+      </div>
+    `;
+
+    const applyClipUpdate = (mutator, { reRenderInspector = false, pushUndo = true } = {}) => {
+      if (pushUndo) pushUndoSnapshot();
+      mutator();
+      timelineState.dirty = true;
+      renderManualTimeline();
+      syncVideoElementToPlayhead(true);
+      updateTimelineToolbarState();
+      if (reRenderInspector) renderManualInspector();
+    };
+
+    document.getElementById("mi-clip-start")?.addEventListener("change", (e) => {
+      const val = Number(e.target.value);
+      applyClipUpdate(() => {
+        clip.startSec = Number(Math.max(0, Math.min(clip.endSec - TIMELINE_MIN_CLIP_DUR, val)).toFixed(3));
+      }, { reRenderInspector: true });
+    });
+    document.getElementById("mi-clip-end")?.addEventListener("change", (e) => {
+      const val = Number(e.target.value);
+      applyClipUpdate(() => {
+        clip.endSec = Number(Math.min(clip.sourceDurationSec, Math.max(clip.startSec + TIMELINE_MIN_CLIP_DUR, val)).toFixed(3));
+      }, { reRenderInspector: true });
+    });
+    document.getElementById("mi-btn-set-in")?.addEventListener("click", () => {
+      const r = computeClipRanges().find((it) => it.clip.id === clip.id);
+      if (!r) return;
+      const srcT = clip.startSec + (timelineState.playheadSec - r.tlStart) * clip.speed;
+      if (srcT >= 0 && srcT < clip.endSec - TIMELINE_MIN_CLIP_DUR) {
+        applyClipUpdate(() => { clip.startSec = Number(srcT.toFixed(3)); }, { reRenderInspector: true });
+      }
+    });
+    document.getElementById("mi-btn-set-out")?.addEventListener("click", () => {
+      const r = computeClipRanges().find((it) => it.clip.id === clip.id);
+      if (!r) return;
+      const srcT = clip.startSec + (timelineState.playheadSec - r.tlStart) * clip.speed;
+      if (srcT > clip.startSec + TIMELINE_MIN_CLIP_DUR && srcT <= clip.sourceDurationSec) {
+        applyClipUpdate(() => { clip.endSec = Number(srcT.toFixed(3)); }, { reRenderInspector: true });
+      }
+    });
+    document.getElementById("mi-btn-split")?.addEventListener("click", splitClipAtPlayhead);
+    document.getElementById("mi-btn-dup")?.addEventListener("click", duplicateSelectedTimelineItem);
+    document.getElementById("mi-btn-del")?.addEventListener("click", deleteSelectedTimelineItem);
+
+    body.querySelectorAll("[data-speed-pill]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sp = Number(btn.dataset.speedPill);
+        applyClipUpdate(() => { clip.speed = sp; }, { reRenderInspector: true });
+      });
+    });
+    document.getElementById("mi-clip-speed")?.addEventListener("input", (e) => {
+      clip.speed = Number(e.target.value);
+      timelineState.dirty = true;
+      const lbl = document.getElementById("mi-clip-speed-val");
+      if (lbl) lbl.textContent = `${clip.speed.toFixed(2)}x`;
+      renderManualTimeline();
+      applyPreviewEffects(clip);
+    });
+    document.getElementById("mi-clip-vol")?.addEventListener("input", (e) => {
+      clip.volume = Number(e.target.value);
+      timelineState.dirty = true;
+      const lbl = document.getElementById("mi-clip-vol-val");
+      if (lbl) lbl.textContent = `${Math.round(clip.volume * 100)}%`;
+      applyPreviewEffects(clip);
+    });
+    document.getElementById("mi-clip-mute")?.addEventListener("change", (e) => {
+      applyClipUpdate(() => { clip.muted = Boolean(e.target.checked); }, { reRenderInspector: false });
+    });
+    document.getElementById("mi-btn-detach")?.addEventListener("click", detachAudioFromSelectedClip);
+    document.getElementById("mi-clip-reverse")?.addEventListener("change", (e) => {
+      applyClipUpdate(() => { clip.reverse = Boolean(e.target.checked); }, { reRenderInspector: false });
+    });
+    document.getElementById("mi-clip-freeze")?.addEventListener("change", (e) => {
+      applyClipUpdate(() => { clip.freezeFrame = Boolean(e.target.checked); }, { reRenderInspector: false });
+    });
+    document.getElementById("mi-clip-vig")?.addEventListener("change", (e) => {
+      applyClipUpdate(() => { clip.vignette = Boolean(e.target.checked); }, { reRenderInspector: false });
+      renderStageOverlays();
+    });
+    document.getElementById("mi-clip-shake")?.addEventListener("change", (e) => {
+      applyClipUpdate(() => { clip.shake = Boolean(e.target.checked); }, { reRenderInspector: false });
+    });
+    document.getElementById("mi-clip-lut")?.addEventListener("change", (e) => {
+      applyClipUpdate(() => { clip.lutPath = e.target.value; }, { reRenderInspector: false });
+    });
+    document.getElementById("mi-clip-ck")?.addEventListener("change", (e) => {
+      applyClipUpdate(() => { clip.chromaKeyEnabled = Boolean(e.target.checked); }, { reRenderInspector: true });
+    });
+    document.getElementById("mi-clip-ck-col")?.addEventListener("input", (e) => { clip.chromaKeyColor = e.target.value; timelineState.dirty = true; });
+    document.getElementById("mi-clip-ck-bg")?.addEventListener("input", (e) => { clip.chromaKeyBgColor = e.target.value; timelineState.dirty = true; });
+    document.getElementById("mi-clip-ck-sim")?.addEventListener("input", (e) => {
+      clip.chromaKeySimilarity = Number(e.target.value);
+      const lbl = document.getElementById("mi-clip-ck-sim-val");
+      if (lbl) lbl.textContent = clip.chromaKeySimilarity.toFixed(2);
+    });
+    body.querySelectorAll("[data-filter-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyClipUpdate(() => { clip.filterPreset = btn.dataset.filterPreset; }, { reRenderInspector: true });
+      });
+    });
+    const bindColorSlider = (id, key, valId, suffix = "") => {
+      document.getElementById(id)?.addEventListener("input", (e) => {
+        clip[key] = Number(e.target.value);
+        timelineState.dirty = true;
+        const lbl = document.getElementById(valId);
+        if (lbl) lbl.textContent = (key === "filmGrain" || key === "panX" || key === "panY" ? String(clip[key]) : clip[key].toFixed(2)) + suffix;
+        applyPreviewEffects(clip);
+        autoSaveLocalDraft();
+      });
+    };
+    bindColorSlider("mi-clip-bright", "brightness", "mi-clip-bright-val");
+    bindColorSlider("mi-clip-contrast", "contrast", "mi-clip-contrast-val");
+    bindColorSlider("mi-clip-sat", "saturation", "mi-clip-sat-val");
+    bindColorSlider("mi-clip-temp", "temperature", "mi-clip-temp-val");
+    bindColorSlider("mi-clip-sharp", "sharpen", "mi-clip-sharp-val");
+    bindColorSlider("mi-clip-grain", "filmGrain", "mi-clip-grain-val");
+    bindColorSlider("mi-clip-zoom", "zoom", "mi-clip-zoom-val", "x");
+    bindColorSlider("mi-clip-panx", "panX", "mi-clip-panx-val");
+    bindColorSlider("mi-clip-pany", "panY", "mi-clip-pany-val");
+    document.getElementById("mi-btn-rotate")?.addEventListener("click", () => {
+      applyClipUpdate(() => { clip.rotation = (clip.rotation + 90) % 360; }, { reRenderInspector: true });
+    });
+    document.getElementById("mi-btn-flip")?.addEventListener("click", () => {
+      applyClipUpdate(() => { clip.flipH = !clip.flipH; }, { reRenderInspector: true });
+    });
+    document.getElementById("mi-clip-trans")?.addEventListener("change", (e) => {
+      applyClipUpdate(() => { clip.transitionIn = e.target.value; }, { reRenderInspector: false });
+    });
+    document.getElementById("mi-clip-trans-dur")?.addEventListener("input", (e) => {
+      clip.transitionDurationSec = Number(e.target.value);
+      timelineState.dirty = true;
+      const lbl = document.getElementById("mi-clip-trans-dur-val");
+      if (lbl) lbl.textContent = `${clip.transitionDurationSec.toFixed(1)}s`;
+    });
+    return;
+  }
+
+  if (sel.type === "overlay") {
+    const ov = timelineState.overlays.find((o) => o.id === sel.id);
+    if (!ov) return;
+    if (els.manualInspectorTitle) {
+      els.manualInspectorTitle.textContent = ov.kind === "blur" ? "Vùng làm mờ / Che mặt" : "Lớp phủ Ảnh / PIP";
+    }
+    body.innerHTML = `
+      <div class="manual-prop-group">
+        <div class="inline-2">
+          <label class="field-sm"><span>Từ (s)</span><input id="mi-ov-start" type="number" step="0.1" min="0" value="${ov.startSec.toFixed(2)}" /></label>
+          <label class="field-sm"><span>Đến (s)</span><input id="mi-ov-end" type="number" step="0.1" min="0.2" value="${ov.endSec.toFixed(2)}" /></label>
+        </div>
+        <div class="range-row"><label>Rộng (%)</label><input id="mi-ov-w" type="range" min="8" max="95" step="1" value="${ov.widthPct}" /><span id="mi-ov-w-val" class="range-val">${ov.widthPct}%</span></div>
+        <div class="range-row"><label>Cao (%)</label><input id="mi-ov-h" type="range" min="6" max="90" step="1" value="${ov.heightPct}" /><span id="mi-ov-h-val" class="range-val">${ov.heightPct}%</span></div>
+        ${ov.kind === "blur"
+          ? `<div class="range-row"><label>Độ mờ</label><input id="mi-ov-blur" type="range" min="4" max="40" step="1" value="${ov.blurStrength}" /><span id="mi-ov-blur-val" class="range-val">${ov.blurStrength}</span></div>`
+          : `<div class="range-row"><label>Độ trong suốt</label><input id="mi-ov-op" type="range" min="0.1" max="1" step="0.05" value="${ov.opacity}" /><span id="mi-ov-op-val" class="range-val">${Math.round(ov.opacity * 100)}%</span></div>`
+        }
+        <p class="muted-sm" style="margin:2px 0 0;">Mẹo: Kéo thả trực tiếp &amp; kéo chấm xanh góc dưới phải để đổi kích thước.</p>
+      </div>
+      <div class="btn-row">
+        <button id="mi-ov-dup" class="btn btn-outline btn-xs" type="button">⧉ Nhân bản</button>
+        <button id="mi-ov-del" class="btn btn-danger-outline btn-xs" type="button">🗑 Xóa</button>
+      </div>
+    `;
+    document.getElementById("mi-ov-start")?.addEventListener("change", (e) => {
+      pushUndoSnapshot();
+      ov.startSec = Number(Math.max(0, Math.min(ov.endSec - 0.2, Number(e.target.value))).toFixed(2));
+      timelineState.dirty = true;
+      renderManualTimeline(); renderStageOverlays();
+    });
+    document.getElementById("mi-ov-end")?.addEventListener("change", (e) => {
+      pushUndoSnapshot();
+      ov.endSec = Number(Math.max(ov.startSec + 0.2, Number(e.target.value)).toFixed(2));
+      timelineState.dirty = true;
+      renderManualTimeline(); renderStageOverlays();
+    });
+    document.getElementById("mi-ov-w")?.addEventListener("input", (e) => {
+      ov.widthPct = Number(e.target.value);
+      const lbl = document.getElementById("mi-ov-w-val"); if (lbl) lbl.textContent = `${ov.widthPct}%`;
+      timelineState.dirty = true; renderStageOverlays();
+    });
+    document.getElementById("mi-ov-h")?.addEventListener("input", (e) => {
+      ov.heightPct = Number(e.target.value);
+      const lbl = document.getElementById("mi-ov-h-val"); if (lbl) lbl.textContent = `${ov.heightPct}%`;
+      timelineState.dirty = true; renderStageOverlays();
+    });
+    document.getElementById("mi-ov-blur")?.addEventListener("input", (e) => {
+      ov.blurStrength = Number(e.target.value);
+      const lbl = document.getElementById("mi-ov-blur-val"); if (lbl) lbl.textContent = String(ov.blurStrength);
+      timelineState.dirty = true; renderStageOverlays();
+    });
+    document.getElementById("mi-ov-op")?.addEventListener("input", (e) => {
+      ov.opacity = Number(e.target.value);
+      const lbl = document.getElementById("mi-ov-op-val"); if (lbl) lbl.textContent = `${Math.round(ov.opacity * 100)}%`;
+      timelineState.dirty = true; renderStageOverlays();
+    });
+    document.getElementById("mi-ov-dup")?.addEventListener("click", duplicateSelectedTimelineItem);
+    document.getElementById("mi-ov-del")?.addEventListener("click", deleteSelectedTimelineItem);
+    return;
+  }
+
+  if (sel.type === "text") {
+    const ov = timelineState.textOverlays.find((t) => t.id === sel.id);
+    if (!ov) return;
+    if (els.manualInspectorTitle) els.manualInspectorTitle.textContent = "Chỉnh sửa chữ / Phụ đề";
+    const fontOptions = ["", ...(timelineAssetsCache.fonts || [])]
+      .map((f) => `<option value="${escapeHtml(f)}" ${ov.fontName === f ? "selected" : ""}>${escapeHtml(f || "Mặc định (Unicode)")}</option>`)
+      .join("");
+    body.innerHTML = `
+      <div class="manual-prop-group">
+        <label class="field-sm"><span>Nội dung chữ</span><textarea id="mi-txt-content" rows="2">${escapeHtml(ov.text)}</textarea></label>
+        <div class="inline-2">
+          <label class="field-sm"><span>Từ (s)</span><input id="mi-txt-start" type="number" step="0.1" min="0" value="${ov.startSec.toFixed(2)}" /></label>
+          <label class="field-sm"><span>Đến (s)</span><input id="mi-txt-end" type="number" step="0.1" min="0.2" value="${ov.endSec.toFixed(2)}" /></label>
+        </div>
+      </div>
+      <div class="manual-prop-group">
+        <label class="field-sm"><span>Font chữ</span><select id="mi-txt-font">${fontOptions}</select></label>
+        <div class="range-row"><label>Cỡ chữ</label><input id="mi-txt-size" type="range" min="16" max="110" step="2" value="${ov.fontSize}" /><span id="mi-txt-size-val" class="range-val">${ov.fontSize}</span></div>
+        <div class="inline-3">
+          <label class="field-sm"><span>Màu chữ</span><input id="mi-txt-color" type="color" value="${escapeHtml(ov.color || "#FFFFFF")}" /></label>
+          <label class="field-sm"><span>Màu nền</span><input id="mi-txt-bg" type="color" value="${escapeHtml(ov.bgColor || "#000000")}" /></label>
+          <label class="field-sm"><span>Viền chữ</span><input id="mi-txt-stroke-col" type="color" value="${escapeHtml(ov.strokeColor || "#000000")}" /></label>
+        </div>
+        <div class="range-row"><label>Độ dày viền</label><input id="mi-txt-stroke-w" type="range" min="0" max="10" step="1" value="${ov.strokeWidth || 0}" /><span id="mi-txt-stroke-w-val" class="range-val">${ov.strokeWidth || 0}px</span></div>
+        <div class="range-row"><label>Độ mờ nền</label><input id="mi-txt-bg-op" type="range" min="0" max="1" step="0.05" value="${ov.bgOpacity}" /><span id="mi-txt-bg-op-val" class="range-val">${Math.round(ov.bgOpacity * 100)}%</span></div>
+        <div class="inline-2">
+          <label class="check-row"><input id="mi-txt-bold" type="checkbox" ${ov.bold ? "checked" : ""} /><span>In đậm</span></label>
+          <label class="check-row"><input id="mi-txt-shadow" type="checkbox" ${ov.shadow !== false ? "checked" : ""} /><span>Đổ bóng</span></label>
+        </div>
+        <div class="inline-2">
+          <label class="field-sm"><span>Canh lề</span><select id="mi-txt-align"><option value="center" ${ov.align === "center" ? "selected" : ""}>Giữa</option><option value="left" ${ov.align === "left" ? "selected" : ""}>Trái</option><option value="right" ${ov.align === "right" ? "selected" : ""}>Phải</option></select></label>
+          <label class="field-sm"><span>Animation</span><select id="mi-txt-anim"><option value="none" ${ov.animation === "none" ? "selected" : ""}>Không</option><option value="fade" ${ov.animation === "fade" ? "selected" : ""}>Mờ dần</option><option value="pop" ${ov.animation === "pop" ? "selected" : ""}>Bật nảy (Pop)</option><option value="slide_up" ${ov.animation === "slide_up" ? "selected" : ""}>Trượt lên</option><option value="slide_left" ${ov.animation === "slide_left" ? "selected" : ""}>Trượt trái</option></select></label>
+        </div>
+        <div class="pos-pills">
+          <button type="button" class="pill-btn" data-txt-pos="18">Trên</button>
+          <button type="button" class="pill-btn" data-txt-pos="50">Giữa</button>
+          <button type="button" class="pill-btn" data-txt-pos="82">Dưới</button>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="mi-txt-dup" class="btn btn-outline btn-xs" type="button">⧉ Nhân bản</button>
+        <button id="mi-txt-del" class="btn btn-danger-outline btn-xs" type="button">🗑 Xóa chữ</button>
+      </div>
+    `;
+
+    document.getElementById("mi-txt-content")?.addEventListener("input", (e) => {
+      ov.text = e.target.value; timelineState.dirty = true; renderStageOverlays(); renderManualTimeline();
+    });
+    document.getElementById("mi-txt-font")?.addEventListener("change", (e) => {
+      ov.fontName = e.target.value; timelineState.dirty = true; renderStageOverlays();
+    });
+    document.getElementById("mi-txt-start")?.addEventListener("change", (e) => {
+      pushUndoSnapshot(); ov.startSec = Number(Math.max(0, Math.min(ov.endSec - 0.2, Number(e.target.value))).toFixed(2));
+      timelineState.dirty = true; renderManualTimeline(); renderStageOverlays();
+    });
+    document.getElementById("mi-txt-end")?.addEventListener("change", (e) => {
+      pushUndoSnapshot(); ov.endSec = Number(Math.max(ov.startSec + 0.2, Number(e.target.value)).toFixed(2));
+      timelineState.dirty = true; renderManualTimeline(); renderStageOverlays();
+    });
+    document.getElementById("mi-txt-size")?.addEventListener("input", (e) => {
+      ov.fontSize = Number(e.target.value); timelineState.dirty = true;
+      const lbl = document.getElementById("mi-txt-size-val"); if (lbl) lbl.textContent = String(ov.fontSize); renderStageOverlays();
+    });
+    document.getElementById("mi-txt-color")?.addEventListener("input", (e) => { ov.color = e.target.value; timelineState.dirty = true; renderStageOverlays(); });
+    document.getElementById("mi-txt-bg")?.addEventListener("input", (e) => { ov.bgColor = e.target.value; timelineState.dirty = true; renderStageOverlays(); });
+    document.getElementById("mi-txt-stroke-col")?.addEventListener("input", (e) => { ov.strokeColor = e.target.value; timelineState.dirty = true; renderStageOverlays(); });
+    document.getElementById("mi-txt-stroke-w")?.addEventListener("input", (e) => {
+      ov.strokeWidth = Number(e.target.value); timelineState.dirty = true;
+      const lbl = document.getElementById("mi-txt-stroke-w-val"); if (lbl) lbl.textContent = `${ov.strokeWidth}px`; renderStageOverlays();
+    });
+    document.getElementById("mi-txt-bg-op")?.addEventListener("input", (e) => {
+      ov.bgOpacity = Number(e.target.value); timelineState.dirty = true;
+      const lbl = document.getElementById("mi-txt-bg-op-val"); if (lbl) lbl.textContent = `${Math.round(ov.bgOpacity * 100)}%`; renderStageOverlays();
+    });
+    document.getElementById("mi-txt-bold")?.addEventListener("change", (e) => { ov.bold = Boolean(e.target.checked); timelineState.dirty = true; renderStageOverlays(); });
+    document.getElementById("mi-txt-shadow")?.addEventListener("change", (e) => { ov.shadow = Boolean(e.target.checked); timelineState.dirty = true; renderStageOverlays(); });
+    document.getElementById("mi-txt-align")?.addEventListener("change", (e) => { ov.align = e.target.value; timelineState.dirty = true; renderStageOverlays(); });
+    document.getElementById("mi-txt-anim")?.addEventListener("change", (e) => { ov.animation = e.target.value; timelineState.dirty = true; renderStageOverlays(); });
+    body.querySelectorAll("[data-txt-pos]").forEach((btn) => {
+      btn.addEventListener("click", () => { pushUndoSnapshot(); ov.xPct = 50; ov.yPct = Number(btn.dataset.txtPos); timelineState.dirty = true; renderStageOverlays(); });
+    });
+    document.getElementById("mi-txt-dup")?.addEventListener("click", duplicateSelectedTimelineItem);
+    document.getElementById("mi-txt-del")?.addEventListener("click", deleteSelectedTimelineItem);
+    return;
+  }
+
+  if (sel.type === "audio") {
+    const tr = timelineState.audioTracks.find((a) => a.id === sel.id);
+    if (!tr) return;
+    if (els.manualInspectorTitle) els.manualInspectorTitle.textContent = "Âm thanh (BGM / SFX / Voice)";
+    const allAudio = [
+      ...(timelineAssetsCache.bgm || localAiAssets.bgm || []),
+      ...(timelineAssetsCache.sfx || []),
+      ...(timelineAssetsCache.voiceovers || []),
+    ];
+    if (tr.sourcePath && !allAudio.includes(tr.sourcePath)) allAudio.unshift(tr.sourcePath);
+    const audOptions = allAudio
+      .map((f) => `<option value="${escapeHtml(f)}" ${tr.sourcePath === f ? "selected" : ""}>${escapeHtml(mediaBasename(f))}</option>`)
+      .join("");
+    body.innerHTML = `
+      <div class="manual-prop-group">
+        <label class="field-sm"><span>File âm thanh</span><select id="mi-aud-src">${audOptions}</select></label>
+        <div class="inline-3">
+          <label class="field-sm"><span>Vào (s)</span><input id="mi-aud-start" type="number" step="0.1" min="0" value="${Number(tr.startSec || 0).toFixed(2)}" /></label>
+          <label class="field-sm"><span>Cắt đầu</span><input id="mi-aud-trim" type="number" step="0.1" min="0" value="${Number(tr.trimStartSec || 0).toFixed(2)}" /></label>
+          <label class="field-sm"><span>Dài (s)</span><input id="mi-aud-dur" type="number" step="0.1" min="0.2" value="${tr.durationSec ? Number(tr.durationSec).toFixed(2) : ""}" placeholder="Hết" /></label>
+        </div>
+        <div class="range-row"><label>Âm lượng</label><input id="mi-aud-vol" type="range" min="0" max="1.5" step="0.05" value="${tr.volume}" /><span id="mi-aud-vol-val" class="range-val">${Math.round(tr.volume * 100)}%</span></div>
+        <div class="inline-2">
+          <label class="field-sm"><span>Fade vào (s)</span><input id="mi-aud-fi" type="number" step="0.1" min="0" max="5" value="${tr.fadeInSec}" /></label>
+          <label class="field-sm"><span>Fade ra (s)</span><input id="mi-aud-fo" type="number" step="0.1" min="0" max="5" value="${tr.fadeOutSec}" /></label>
+        </div>
+        <label class="check-row"><input id="mi-aud-loop" type="checkbox" ${tr.loop ? "checked" : ""} /><span>Lặp lại cho hết video</span></label>
+      </div>
+      <button id="mi-aud-del" class="btn btn-danger-outline btn-xs btn-full" type="button">🗑 Xóa track âm thanh</button>
+    `;
+    document.getElementById("mi-aud-src")?.addEventListener("change", (e) => {
+      pushUndoSnapshot(); tr.sourcePath = e.target.value; tr.label = mediaBasename(e.target.value);
+      timelineState.dirty = true; renderManualTimeline(); syncBgmToPlayhead(timelineState.isPlaying);
+    });
+    document.getElementById("mi-aud-start")?.addEventListener("change", (e) => { tr.startSec = Math.max(0, Number(e.target.value)); timelineState.dirty = true; renderManualTimeline(); });
+    document.getElementById("mi-aud-trim")?.addEventListener("change", (e) => { tr.trimStartSec = Math.max(0, Number(e.target.value)); timelineState.dirty = true; });
+    document.getElementById("mi-aud-dur")?.addEventListener("change", (e) => { const v = e.target.value.trim(); tr.durationSec = v ? Math.max(0.2, Number(v)) : null; timelineState.dirty = true; renderManualTimeline(); });
+    document.getElementById("mi-aud-vol")?.addEventListener("input", (e) => {
+      tr.volume = Number(e.target.value); timelineState.dirty = true;
+      const lbl = document.getElementById("mi-aud-vol-val"); if (lbl) lbl.textContent = `${Math.round(tr.volume * 100)}%`;
+      renderManualTimeline(); syncBgmToPlayhead(timelineState.isPlaying);
+    });
+    document.getElementById("mi-aud-fi")?.addEventListener("change", (e) => { tr.fadeInSec = Number(e.target.value); timelineState.dirty = true; });
+    document.getElementById("mi-aud-fo")?.addEventListener("change", (e) => { tr.fadeOutSec = Number(e.target.value); timelineState.dirty = true; });
+    document.getElementById("mi-aud-loop")?.addEventListener("change", (e) => { tr.loop = Boolean(e.target.checked); timelineState.dirty = true; });
+    document.getElementById("mi-aud-del")?.addEventListener("click", deleteSelectedTimelineItem);
+  }
+}
+
+async function renderManualTimelineVideo({ preview = false, suppressToast = false } = {}) {
+  if (!timelineState.clips.length) {
+    showToast("Hãy chọn một video để dựng trước.", "warn");
+    return null;
+  }
+  stopTimelinePlayback();
+  const payload = {
+    clips: timelineState.clips.map((c) => ({
+      id: c.id,
+      source_path: c.sourcePath,
+      start_sec: Number(c.startSec),
+      end_sec: Number(c.endSec),
+      speed: Number(c.speed || 1),
+      volume: Number(c.volume ?? 1),
+      muted: Boolean(c.muted || timelineState.trackFlags.audioMuted),
+      reverse: Boolean(c.reverse),
+      freeze_frame: Boolean(c.freezeFrame),
+      transition_in: c.transitionIn || "none",
+      transition_duration_sec: Number(c.transitionDurationSec || 0.4),
+      filter_preset: c.filterPreset || "none",
+      brightness: Number(c.brightness || 0),
+      contrast: Number(c.contrast ?? 1),
+      saturation: Number(c.saturation ?? 1),
+      temperature: Number(c.temperature || 0),
+      sharpen: Number(c.sharpen || 0),
+      vignette: Boolean(c.vignette),
+      film_grain: Number(c.filmGrain || 0),
+      shake: Boolean(c.shake),
+      lut_path: c.lutPath || "",
+      zoom: Number(c.zoom || 1),
+      pan_x: Number(c.panX || 0),
+      pan_y: Number(c.panY || 0),
+      rotation: Number(c.rotation || 0),
+      flip_h: Boolean(c.flipH),
+      chroma_key_enabled: Boolean(c.chromaKeyEnabled),
+      chroma_key_color: c.chromaKeyColor || "#00FF00",
+      chroma_key_similarity: Number(c.chromaKeySimilarity ?? 0.25),
+      chroma_key_bg_color: c.chromaKeyBgColor || "#111827",
+    })),
+    overlays: timelineState.trackFlags.overlayHidden
+      ? []
+      : timelineState.overlays.map((o) => ({
+          id: o.id,
+          kind: o.kind || "image",
+          source_path: o.sourcePath || "",
+          start_sec: Number(o.startSec),
+          end_sec: Number(o.endSec),
+          x_pct: Number(o.xPct),
+          y_pct: Number(o.yPct),
+          width_pct: Number(o.widthPct),
+          height_pct: Number(o.heightPct),
+          opacity: Number(o.opacity ?? 1),
+          blur_strength: Number(o.blurStrength || 16),
+        })),
+    text_overlays: timelineState.trackFlags.textHidden
+      ? []
+      : timelineState.textOverlays
+          .filter((t) => (t.text || "").trim().length > 0 && t.endSec > t.startSec)
+          .map((t) => ({
+            id: t.id,
+            text: t.text.trim(),
+            start_sec: Number(t.startSec),
+            end_sec: Number(t.endSec),
+            x_pct: Number(t.xPct),
+            y_pct: Number(t.yPct),
+            font_size: Number(t.fontSize || 44),
+            font_name: t.fontName || "",
+            color: t.color || "#FFFFFF",
+            bg_color: t.bgColor || "#000000",
+            bg_opacity: Number(t.bgOpacity ?? 0.45),
+            stroke_color: t.strokeColor || "#000000",
+            stroke_width: Number(t.strokeWidth || 0),
+            shadow: t.shadow !== false,
+            align: t.align || "center",
+            animation: t.animation || "none",
+            bold: Boolean(t.bold),
+          })),
+    audio_tracks: timelineState.trackFlags.audioMuted
+      ? []
+      : timelineState.audioTracks.map((a) => ({
+          id: a.id,
+          source_path: a.sourcePath,
+          start_sec: Number(a.startSec || 0),
+          trim_start_sec: Number(a.trimStartSec || 0),
+          duration_sec: a.durationSec ? Number(a.durationSec) : null,
+          volume: Number(a.volume ?? 0.25),
+          fade_in_sec: Number(a.fadeInSec ?? 0.5),
+          fade_out_sec: Number(a.fadeOutSec ?? 0.8),
+          loop: Boolean(a.loop),
+        })),
+    target_aspect_ratio: targetAspectRatio,
+    fit_mode: timelineState.fitMode || "crop",
+    split_screen: timelineState.splitScreen || "none",
+    resolution: timelineState.resolution || "1080p",
+    quality: timelineState.quality || "high",
+    codec: timelineState.codec || "h264",
+    output_format: preview ? "mp4" : (timelineState.outputFormat || "mp4"),
+    fps: Number(timelineState.fps || 30),
+    preview: Boolean(preview),
+    auto_export: false,
+  };
+
+  if (els.btnRenderManualTimeline) els.btnRenderManualTimeline.disabled = true;
+  if (els.btnRenderManualPreview) els.btnRenderManualPreview.disabled = true;
+  if (!suppressToast) {
+    showToast(`Đang render bản chỉnh tay (${preview ? "540p nhanh" : "HD"})...`, "info");
+  }
+  try {
+    const { data } = await apiFetch(
+      "/api/studio/timeline/render",
+      { method: "POST", body: JSON.stringify(payload) },
+      { timeoutMs: 300000 }
+    );
+    const fmt = data.output_format || payload.output_format || "mp4";
+    renderedVideoPath = data.exported_path || data.output_path;
+    if (fmt === "mp4") {
+      if (els.btnViewRendered) els.btnViewRendered.disabled = false;
+      if (els.btnRunQc) els.btnRunQc.disabled = false;
+      if (els.btnSaveRenderedToFolder) els.btnSaveRenderedToFolder.disabled = false;
+      loadVideoIntoPlayer(renderedVideoPath, "rendered", 0);
+    } else {
+      window.open(buildMediaStreamUrl(renderedVideoPath), "_blank", "noopener");
+    }
+    await Promise.all([loadWorkspaceFiles({ autoSelectFirst: false }), loadVideoHistory()]);
+    if (!suppressToast) {
+      showToast(`Xuất ${fmt.toUpperCase()} hoàn tất ('${data.filename}', ${data.duration_sec}s)!`, "ok");
+    }
+    return data;
+  } catch (err) {
+    showToast(`Lỗi render bản chỉnh tay: ${err.message}`, "err");
+    return null;
+  } finally {
+    updateTimelineToolbarState();
+    applyRbacUi();
+  }
+}
+
+function bindRulerAndPlayheadScrubbing() {
+  const scrubFromClientX = (clientX) => {
+    const refEl = els.timelineRuler || els.timelineTrackSegments;
+    if (!refEl) return;
+    const rect = refEl.getBoundingClientRect();
+    const sec = (clientX - rect.left) / Math.max(1, timelineState.zoomPxPerSec);
+    timelineState.playheadSec = Math.max(0, Math.min(getTimelineDuration(), sec));
+    syncVideoElementToPlayhead(true);
+  };
+
+  const startScrub = (e) => {
+    if (!timelineState.clips.length) return;
+    e.preventDefault();
+    stopTimelinePlayback();
+    scrubFromClientX(e.clientX);
+    const onMove = (ev) => scrubFromClientX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  els.timelineRuler?.addEventListener("pointerdown", startScrub);
+  els.timelinePlayhead?.addEventListener("pointerdown", startScrub);
+}
+
 async function bootstrapSession() {
   let healthy = false;
   try {
@@ -2814,32 +5497,167 @@ function init() {
   });
 
   els.btnViewSource?.addEventListener("click", () => {
-    if (activeVideoPath) loadVideoIntoPlayer(activeVideoPath, "source");
+    stopTimelinePlayback();
+    if (activeVideoPath) {
+      loadVideoIntoPlayer(activeVideoPath, "source");
+      syncVideoElementToPlayhead(true);
+    }
   });
   els.btnViewRendered?.addEventListener("click", () => {
-    if (renderedVideoPath) loadVideoIntoPlayer(renderedVideoPath, "rendered");
+    stopTimelinePlayback();
+    if (renderedVideoPath) loadVideoIntoPlayer(renderedVideoPath, "rendered", 0);
   });
 
-  els.btnTimelinePlay?.addEventListener("click", () => {
-    const v = els.studioVideoPlayer;
-    if (!v || v.classList.contains("hidden")) return;
-    if (v.paused) v.play();
-    else v.pause();
+  // Inspector mode tabs (Chỉnh tay / Trợ lý AI)
+  els.btnInspectorTabManual?.addEventListener("click", () => switchInspectorTab("manual"));
+  els.btnInspectorTabAi?.addEventListener("click", () => switchInspectorTab("ai"));
+  els.btnUndoAction?.addEventListener("click", undoTimeline);
+  els.btnRedoAction?.addEventListener("click", redoTimeline);
+  els.btnResetManualTimeline?.addEventListener("click", resetManualTimeline);
+  els.manualFitMode?.addEventListener("change", (e) => { timelineState.fitMode = e.target.value; timelineState.dirty = true; autoSaveLocalDraft(); });
+  els.manualSplitScreen?.addEventListener("change", (e) => { timelineState.splitScreen = e.target.value; timelineState.dirty = true; autoSaveLocalDraft(); });
+  els.manualResolution?.addEventListener("change", (e) => { timelineState.resolution = e.target.value; autoSaveLocalDraft(); });
+  els.manualQuality?.addEventListener("change", (e) => { timelineState.quality = e.target.value; autoSaveLocalDraft(); });
+  els.manualOutputFormat?.addEventListener("change", (e) => { timelineState.outputFormat = e.target.value; autoSaveLocalDraft(); });
+  els.manualCodec?.addEventListener("change", (e) => { timelineState.codec = e.target.value; autoSaveLocalDraft(); });
+  els.manualFpsSelect?.addEventListener("change", (e) => { timelineState.fps = Number(e.target.value); timelineState.dirty = true; autoSaveLocalDraft(); });
+  els.btnRenderManualTimeline?.addEventListener("click", () => renderManualTimelineVideo({ preview: false }));
+  els.btnRenderManualPreview?.addEventListener("click", () => renderManualTimelineVideo({ preview: true }));
+  els.btnExtractCover?.addEventListener("click", extractCurrentCoverImage);
+
+  // Saved Draft Projects
+  els.btnSaveProject?.addEventListener("click", saveProjectToServer);
+  els.btnOpenProjects?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    els.projectsPopover?.classList.toggle("hidden");
+    if (!els.projectsPopover?.classList.contains("hidden")) await refreshProjectsList();
   });
-  els.btnTimelineCut?.addEventListener("click", createEditingPlan);
+  els.btnCloseProjects?.addEventListener("click", () => els.projectsPopover?.classList.add("hidden"));
+  document.addEventListener("click", (e) => {
+    if (els.projectsPopover && !e.target.closest(".projects-menu-wrap")) {
+      els.projectsPopover.classList.add("hidden");
+    }
+  });
+
+  // CapCut Timeline Transport & Tools
+  els.btnTimelineStart?.addEventListener("click", () => { stopTimelinePlayback(); timelineState.playheadSec = 0; syncVideoElementToPlayhead(true); });
+  els.btnTimelineStepBack?.addEventListener("click", () => stepPlayhead(-0.1));
+  els.btnTimelinePlay?.addEventListener("click", toggleTimelinePlayback);
+  els.btnTimelineStepFwd?.addEventListener("click", () => stepPlayhead(0.1));
+  els.btnTimelineCut?.addEventListener("click", splitClipAtPlayhead);
+  els.btnTimelineDelete?.addEventListener("click", deleteSelectedTimelineItem);
+  els.btnTimelineDuplicate?.addEventListener("click", duplicateSelectedTimelineItem);
+  els.btnTimelineFreeze?.addEventListener("click", insertFreezeFrameAtPlayhead);
+  els.btnTimelineDetachAudio?.addEventListener("click", detachAudioFromSelectedClip);
+  els.btnTimelineMoveLeft?.addEventListener("click", () => moveSelectedClip(-1));
+  els.btnTimelineMoveRight?.addEventListener("click", () => moveSelectedClip(1));
+  els.btnTimelineAddOverlay?.addEventListener("click", () => els.overlayUploadInput?.click());
+  els.overlayUploadInput?.addEventListener("change", () => {
+    const file = els.overlayUploadInput?.files?.[0];
+    if (file) uploadAndAddOverlayImage(file);
+  });
+  els.btnTimelineAddBlur?.addEventListener("click", addBlurOverlayAtPlayhead);
+  els.btnTimelineAddText?.addEventListener("click", addTextOverlayAtPlayhead);
+  els.btnTimelineAutoCaptions?.addEventListener("click", runAutoCaptionsToTimeline);
+  els.btnTimelineAddAudio?.addEventListener("click", addAudioTrackToTimeline);
+  els.btnTimelineAddSfx?.addEventListener("click", addSfxTrackAtPlayhead);
+  els.btnTimelineRecordVoice?.addEventListener("click", toggleVoiceoverRecording);
+  els.btnTimelineSnap?.addEventListener("click", () => {
+    timelineState.snapEnabled = !timelineState.snapEnabled;
+    els.btnTimelineSnap.classList.toggle("active", timelineState.snapEnabled);
+    showToast(`Hút nam châm (Snap): ${timelineState.snapEnabled ? "BẬT" : "TẮT"}`, "info");
+  });
+
+  // Track Lock / Hide / Mute mini toggles
+  document.querySelectorAll("[data-track-lock]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      timelineState.trackFlags.videoLocked = !timelineState.trackFlags.videoLocked;
+      btn.textContent = timelineState.trackFlags.videoLocked ? "🔒" : "🔓";
+      btn.classList.toggle("off", timelineState.trackFlags.videoLocked);
+      renderManualTimeline();
+    });
+  });
+  document.querySelectorAll("[data-track-hide]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.trackHide;
+      const key = kind === "overlay" ? "overlayHidden" : "textHidden";
+      timelineState.trackFlags[key] = !timelineState.trackFlags[key];
+      btn.classList.toggle("off", timelineState.trackFlags[key]);
+      renderStageOverlays();
+    });
+  });
+  document.querySelectorAll("[data-track-mute]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      timelineState.trackFlags.audioMuted = !timelineState.trackFlags.audioMuted;
+      btn.textContent = timelineState.trackFlags.audioMuted ? "🔇" : "🔊";
+      btn.classList.toggle("off", timelineState.trackFlags.audioMuted);
+      syncVideoElementToPlayhead(false);
+    });
+  });
+
+  const setZoom = (val) => {
+    timelineState.zoomPxPerSec = Math.max(20, Math.min(180, Number(val)));
+    if (els.timelineZoomRange) els.timelineZoomRange.value = String(timelineState.zoomPxPerSec);
+    if (timelineState.clips.length) renderManualTimeline();
+  };
+  els.timelineZoomRange?.addEventListener("input", (e) => setZoom(e.target.value));
+  els.btnTimelineZoomOut?.addEventListener("click", () => setZoom(timelineState.zoomPxPerSec - 16));
+  els.btnTimelineZoomIn?.addEventListener("click", () => setZoom(timelineState.zoomPxPerSec + 16));
+  els.btnTimelineZoomFit?.addEventListener("click", () => { fitTimelineZoomToViewport(); if (timelineState.clips.length) renderManualTimeline(); });
+
+  bindRulerAndPlayheadScrubbing();
 
   if (els.studioVideoPlayer) {
-    els.studioVideoPlayer.addEventListener("timeupdate", () => {
+    els.studioVideoPlayer.addEventListener("loadedmetadata", () => {
       const v = els.studioVideoPlayer;
-      const dur = v.duration || 0;
-      if (els.timelineTimecode) els.timelineTimecode.textContent = `${formatTime(v.currentTime)} / ${formatTime(dur)}`;
-      if (els.timelinePlayhead && dur > 0) {
-        const pct = Math.min(99, Math.max(1, (v.currentTime / dur) * 100));
-        els.timelinePlayhead.style.left = `${pct.toFixed(2)}%`;
+      const loadedPath = v.getAttribute("data-loaded-path") || activeVideoPath;
+      const dur = Number(v.duration || 0);
+      if (activeViewMode === "source" && loadedPath && dur > 0) {
+        initTimelineFromVideo(loadedPath, dur, { force: timelineState.clips.length === 0 });
       }
       updateStageCaption();
     });
+    els.studioVideoPlayer.addEventListener("timeupdate", () => {
+      if (activeViewMode !== "rendered") return;
+      const v = els.studioVideoPlayer;
+      const dur = v.duration || 0;
+      if (els.timelineTimecode) els.timelineTimecode.textContent = `${formatTime(v.currentTime)} / ${formatTime(dur)}`;
+      updateStageCaption();
+    });
   }
+
+  document.addEventListener("keydown", (e) => {
+    if (els.dashboardView?.classList.contains("hidden")) return;
+    const tag = (e.target?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) redoTimeline();
+      else undoTimeline();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      redoTimeline();
+      return;
+    }
+    if (e.code === "Space" && timelineState.clips.length) {
+      e.preventDefault();
+      toggleTimelinePlayback();
+    } else if (e.key.toLowerCase() === "s" && !e.ctrlKey && !e.metaKey && timelineState.clips.length) {
+      e.preventDefault();
+      splitClipAtPlayhead();
+    } else if ((e.key === "Delete" || e.key === "Backspace") && timelineState.selected) {
+      e.preventDefault();
+      deleteSelectedTimelineItem();
+    } else if (e.key === "ArrowLeft" && timelineState.clips.length) {
+      e.preventDefault();
+      stepPlayhead(-0.1);
+    } else if (e.key === "ArrowRight" && timelineState.clips.length) {
+      e.preventDefault();
+      stepPlayhead(0.1);
+    }
+  });
 
   // Click + Drag-and-drop Upload
   els.btnStudioUpload?.addEventListener("click", () => els.studioUploadInput?.click());
@@ -2949,6 +5767,7 @@ function init() {
     });
   });
   renderQuickOpFields();
+  updateTimelineToolbarState();
 
   bootstrapSession();
 }

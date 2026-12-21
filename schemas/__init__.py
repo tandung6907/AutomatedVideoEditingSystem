@@ -61,6 +61,17 @@ from schemas.profile import (
     VisualStyle,
 )
 from schemas.quality import QualityCheckItem, QualityInspectRequest, QualityReport
+from schemas.timeline import (
+    TimelineAudioTrack,
+    TimelineAutoCaptionsRequest,
+    TimelineClip,
+    TimelineCoverRequest,
+    TimelineOverlayItem,
+    TimelineProjectSaveRequest,
+    TimelineRenderRequest,
+    TimelineRenderResponse,
+    TimelineTextOverlay,
+)
 from schemas.video import EditingVideoCreateRequest, ExportedVideoCreateRequest
 
 __all__ = [
@@ -106,7 +117,16 @@ __all__ = [
     "SilenceInterval",
     "SubtitleAnalysisMetrics",
     "SubtitleRules",
+    "TimelineAudioTrack",
+    "TimelineAutoCaptionsRequest",
+    "TimelineClip",
+    "TimelineCoverRequest",
+    "TimelineOverlayItem",
+    "TimelineProjectSaveRequest",
+    "TimelineRenderRequest",
+    "TimelineRenderResponse",
     "TimelineSegment",
+    "TimelineTextOverlay",
     "TranscriptSegment",
     "TransitionRules",
     "UpdateUserRoleRequest",

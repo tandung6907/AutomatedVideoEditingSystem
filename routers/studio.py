@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from core.auth import PERMISSION_LABELS, has_permission
 from core.cost_estimator import estimate_video_processing_cost
 from models import UserModel
-from routers.deps import AppContext, get_ctx, require_permission
+from routers.deps import AppContext, get_ctx, get_current_user_for_media, require_permission
 from schemas.analysis import AnalyzeVideoRequest
 from schemas.editing import (
     CreateEditingPlanRequest,
@@ -22,6 +24,13 @@ from schemas.editing import (
 )
 from schemas.memory import MemoryPreferenceRequest
 from schemas.quality import QualityInspectRequest
+from schemas.timeline import (
+    TimelineAutoCaptionsRequest,
+    TimelineCoverRequest,
+    TimelineProjectSaveRequest,
+    TimelineRenderRequest,
+    TimelineRenderResponse,
+)
 
 router = APIRouter(prefix="/api", tags=["studio"])
 
@@ -204,3 +213,134 @@ def run_studio_ai_edit(
         dry_run=payload.dry_run,
         current_user=current_user,
     )
+
+
+@router.post("/studio/timeline/render", response_model=TimelineRenderResponse)
+def render_manual_timeline_endpoint(
+    payload: TimelineRenderRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> TimelineRenderResponse:
+    return ctx.studio_service.render_manual_timeline(payload, current_user)
+
+
+@router.get("/studio/timeline/thumbnails")
+def get_timeline_thumbnails_endpoint(
+    path: str = Query(..., min_length=1, max_length=500),
+    frames: int = Query(default=10, ge=2, le=20),
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(get_current_user_for_media),
+) -> FileResponse:
+    if not has_permission(current_user.role, "dashboard:view"):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Không có quyền: {PERMISSION_LABELS.get('dashboard:view', 'dashboard:view')}",
+        )
+    strip_path = ctx.studio_service.get_timeline_filmstrip(path, current_user, frames=frames)
+    return FileResponse(path=str(strip_path), media_type="image/jpeg")
+
+
+@router.get("/studio/timeline/assets")
+def get_timeline_assets_endpoint(
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.studio_service.get_timeline_assets(current_user)
+
+
+@router.get("/studio/timeline/waveform")
+def get_timeline_waveform_endpoint(
+    path: str = Query(..., min_length=1, max_length=500),
+    bins: int = Query(default=240, ge=32, le=600),
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(get_current_user_for_media),
+) -> dict[str, Any]:
+    if not has_permission(current_user.role, "dashboard:view"):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Không có quyền: {PERMISSION_LABELS.get('dashboard:view', 'dashboard:view')}",
+        )
+    return ctx.studio_service.get_media_waveform(path, current_user, bins=bins)
+
+
+@router.post("/studio/timeline/auto-captions")
+def generate_auto_captions_endpoint(
+    payload: TimelineAutoCaptionsRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.studio_service.generate_auto_captions(payload, current_user)
+
+
+@router.post("/studio/timeline/cover")
+def extract_cover_endpoint(
+    payload: TimelineCoverRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.studio_service.extract_cover_image(payload, current_user)
+
+
+@router.post("/studio/overlay/upload", status_code=201)
+async def upload_overlay_image_endpoint(
+    file: UploadFile = File(...),
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    try:
+        content = await file.read()
+        return ctx.workspace_service.save_uploaded_overlay(
+            file.filename or "overlay.png", content, current_user
+        )
+    finally:
+        await file.close()
+
+
+@router.post("/studio/audio/upload", status_code=201)
+async def upload_voiceover_audio_endpoint(
+    file: UploadFile = File(...),
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    try:
+        content = await file.read()
+        return ctx.workspace_service.save_uploaded_audio(
+            file.filename or "voiceover.webm", content, current_user
+        )
+    finally:
+        await file.close()
+
+
+@router.get("/studio/timeline/projects")
+def list_timeline_projects_endpoint(
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.studio_service.list_timeline_projects(current_user)
+
+
+@router.post("/studio/timeline/projects", status_code=201)
+def save_timeline_project_endpoint(
+    payload: TimelineProjectSaveRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.studio_service.save_timeline_project(payload, current_user)
+
+
+@router.get("/studio/timeline/projects/{project_id}")
+def get_timeline_project_endpoint(
+    project_id: str,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.studio_service.get_timeline_project(project_id, current_user)
+
+
+@router.delete("/studio/timeline/projects/{project_id}")
+def delete_timeline_project_endpoint(
+    project_id: str,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.studio_service.delete_timeline_project(project_id, current_user)

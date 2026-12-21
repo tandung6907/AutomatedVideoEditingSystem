@@ -24,6 +24,7 @@ from core.export_manager import ExportManager, ExportManagerError
 from core.prompt_parser import parse_prompt_locally
 from core.quality_control import QualityControlEngine
 from core.quick_editor import SUPPORTED_OPERATIONS, QuickEditError, QuickVideoEditor
+from core.timeline_editor import TimelineEditor, TimelineEditorError, _safe_filename_stem
 from core.video_analyzer import VideoAnalyzer
 from core.video_editor import RenderOverrides, VideoEditor
 from core.video_generator import (
@@ -46,6 +47,13 @@ from schemas.editing import (
     RoughCutRenderResponse,
 )
 from schemas.quality import QualityInspectRequest
+from schemas.timeline import (
+    TimelineAutoCaptionsRequest,
+    TimelineCoverRequest,
+    TimelineProjectSaveRequest,
+    TimelineRenderRequest,
+    TimelineRenderResponse,
+)
 from services.exceptions import ServiceError
 from services.memory_service import MemoryService
 from services.profile_service import ProfileService
@@ -72,6 +80,7 @@ class StudioService:
         quick_editor: QuickVideoEditor | None = None,
         local_cli_bridge: LocalClaudeCLIBridge | None = None,
         video_generator: PromptVideoGenerator | None = None,
+        timeline_editor: TimelineEditor | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
@@ -88,6 +97,9 @@ class StudioService:
         self.quick_editor = quick_editor or QuickVideoEditor(settings=settings)
         self.local_cli_bridge = local_cli_bridge or LocalClaudeCLIBridge(settings=settings)
         self.video_generator = video_generator or PromptVideoGenerator(settings=settings)
+        self.timeline_editor = timeline_editor or TimelineEditor(
+            settings=settings, quick_editor=self.quick_editor
+        )
 
     def find_cached_analysis(self, video_file: Path, current_user: UserModel) -> dict[str, Any] | None:
         analyses_dir = self.workspace_service.user_memory_dir(current_user) / "analyses"
@@ -517,28 +529,56 @@ class StudioService:
         return report.model_dump(mode="json")
 
     def _list_local_assets(self) -> dict[str, list[str]]:
-        assets_dir = self.settings.assets_dir
-        bgm_dir = assets_dir / "bgm"
-        fonts_dir = assets_dir / "fonts"
-        bgm = (
-            sorted(
+        bgm_dir = self.settings.assets_dir / "bgm"
+        sfx_dir = self.settings.assets_dir / "sfx"
+        fonts_dir = self.settings.assets_dir / "fonts"
+        luts_dir = self.settings.assets_dir / "luts"
+        broll_dir = self.settings.assets_dir / "broll"
+
+        def _list_names(folder: Path, exts: tuple[str, ...] | None = None) -> list[str]:
+            if not folder.is_dir():
+                return []
+            return sorted(
                 p.name
-                for p in bgm_dir.iterdir()
+                for p in folder.iterdir()
+                if p.is_file()
+                and not p.name.startswith(".")
+                and (exts is None or p.suffix.lower() in exts)
+            )
+
+        return {
+            "bgm": _list_names(bgm_dir),
+            "sfx": _list_names(sfx_dir),
+            "fonts": _list_names(fonts_dir, (".ttf", ".otf")),
+            "luts": _list_names(luts_dir, (".cube", ".3dl")),
+            "broll": _list_names(broll_dir, (".mp4", ".mov", ".webm", ".mkv")),
+        }
+
+    def get_timeline_assets(self, current_user: UserModel) -> dict[str, Any]:
+        """Return system assets + user's uploaded overlays and voiceovers."""
+        base = self._list_local_assets()
+        u_in = self.workspace_service.user_input_dir(current_user)
+        overlays_dir = u_in / "overlays"
+        voice_dir = u_in / "voiceovers"
+        base["overlays"] = (
+            sorted(
+                f"input/user_{current_user.id}/overlays/{p.name}"
+                for p in overlays_dir.iterdir()
                 if p.is_file() and not p.name.startswith(".")
             )
-            if bgm_dir.is_dir()
+            if overlays_dir.is_dir()
             else []
         )
-        fonts = (
+        base["voiceovers"] = (
             sorted(
-                p.name
-                for p in fonts_dir.iterdir()
-                if p.is_file() and p.suffix.lower() in (".ttf", ".otf")
+                f"input/user_{current_user.id}/voiceovers/{p.name}"
+                for p in voice_dir.iterdir()
+                if p.is_file() and not p.name.startswith(".")
             )
-            if fonts_dir.is_dir()
+            if voice_dir.is_dir()
             else []
         )
-        return {"bgm": bgm, "fonts": fonts}
+        return base
 
     def get_ai_status(self) -> dict[str, Any]:
         cli_status = self.local_cli_bridge.get_status()
@@ -1110,3 +1150,309 @@ class StudioService:
             "final_info": final_info,
             "srt_path": str(last_srt) if last_srt else None,
         }
+
+    def render_manual_timeline(
+        self, payload: TimelineRenderRequest, current_user: UserModel
+    ) -> TimelineRenderResponse:
+        """Render a CapCut-style manual multi-track timeline scoped strictly to `current_user`."""
+        resolved_clips: dict[str, Path] = {}
+        resolved_luts: dict[str, Path] = {}
+        first_stem = "timeline_edit"
+        for idx, clip in enumerate(payload.clips):
+            clip_path = self.workspace_service.resolve_video_path(clip.source_path, current_user)
+            resolved_clips[clip.id] = clip_path
+            if idx == 0:
+                first_stem = clip_path.stem
+            if clip.lut_path and clip.lut_path.strip():
+                resolved_luts[clip.id] = self.workspace_service.resolve_asset_or_user_file(
+                    clip.lut_path, current_user
+                )
+
+        resolved_overlays: dict[str, Path] = {}
+        for ov in payload.overlays:
+            if ov.kind in ("image", "video") and ov.source_path.strip():
+                resolved_overlays[ov.id] = self.workspace_service.resolve_asset_or_user_file(
+                    ov.source_path, current_user
+                )
+
+        resolved_audio: dict[str, Path] = {}
+        for track in payload.audio_tracks:
+            resolved_audio[track.id] = self.workspace_service.resolve_asset_or_user_file(
+                track.source_path, current_user
+            )
+
+        user_out = self.workspace_service.user_output_dir(current_user)
+        user_out.mkdir(parents=True, exist_ok=True)
+        fmt = payload.output_format or "mp4"
+        ext = f".{fmt}"
+        stem = _safe_filename_stem(payload.output_name, f"{first_stem}__edited")
+        out_path = self.export_manager.resolve_unique_filepath(user_out, f"{stem}{ext}")
+
+        try:
+            rendered = self.timeline_editor.render_timeline(
+                payload,
+                resolved_clips,
+                resolved_audio,
+                out_path,
+                resolved_overlay_paths=resolved_overlays,
+                resolved_lut_paths=resolved_luts,
+            )
+        except TimelineEditorError as exc:
+            raise ServiceError(400, str(exc)) from exc
+
+        exported_path: str | None = None
+        if payload.auto_export and current_user.role == "admin":
+            try:
+                exported_file = self.export_manager.export_file_atomic(
+                    out_path, target_filename=out_path.name
+                )
+                exported_path = str(exported_file)
+            except ExportManagerError as exc:
+                logger.warning("Auto-export failed after manual timeline render: %s", exc)
+
+        final_path_str = exported_path or str(out_path)
+        with self.db.session_scope() as session:
+            if fmt == "mp4":
+                self.db.add_exported_video(
+                    session,
+                    user_id=current_user.id,
+                    username=current_user.username,
+                    title=f"Chỉnh tay: {stem}",
+                    output_path=final_path_str,
+                    filename=Path(final_path_str).name,
+                    profile_name="manual_timeline",
+                    aspect_ratio=payload.target_aspect_ratio,
+                    size_bytes=int(rendered["size_bytes"]),
+                    duration_sec=float(rendered["duration_sec"]),
+                    qc_passed=True,
+                    qc_score=100.0,
+                )
+            self.db.log_activity(
+                session,
+                current_user.id,
+                current_user.username,
+                "manual_timeline_render",
+                (
+                    f"Render timeline chỉnh tay [{fmt.upper()}] ({rendered['clip_count']} clip, "
+                    f"{rendered['overlay_count']} overlay, {rendered['text_count']} text, "
+                    f"{rendered['audio_track_count']} audio, {rendered['width']}x{rendered['height']}, "
+                    f"{rendered['duration_sec']}s) -> '{out_path.name}'."
+                ),
+            )
+
+        return TimelineRenderResponse(
+            status="completed",
+            output_path=str(out_path),
+            exported_path=exported_path,
+            filename=out_path.name,
+            width=int(rendered["width"]),
+            height=int(rendered["height"]),
+            duration_sec=float(rendered["duration_sec"]),
+            clip_count=int(rendered["clip_count"]),
+            overlay_count=int(rendered["overlay_count"]),
+            text_count=int(rendered["text_count"]),
+            audio_track_count=int(rendered["audio_track_count"]),
+            output_format=fmt,
+            size_bytes=int(rendered["size_bytes"]),
+        )
+
+    def get_timeline_filmstrip(
+        self, video_path: str, current_user: UserModel, *, frames: int = 10
+    ) -> Path:
+        """Generate or return a cached JPEG filmstrip for a user-accessible video."""
+        resolved = self.workspace_service.resolve_video_path(video_path, current_user)
+        cache_dir = self.workspace_service.user_output_dir(current_user) / ".thumbs"
+        try:
+            return self.timeline_editor.generate_filmstrip(resolved, cache_dir, frames=frames)
+        except TimelineEditorError as exc:
+            raise ServiceError(400, str(exc)) from exc
+
+    def get_media_waveform(
+        self, media_path: str, current_user: UserModel, *, bins: int = 240
+    ) -> dict[str, Any]:
+        """Extract cached audio peak waveform JSON for any user-accessible media or asset."""
+        resolved = self.workspace_service.resolve_streamable_media(media_path, current_user)
+        cache_dir = self.workspace_service.user_output_dir(current_user) / ".waveforms"
+        try:
+            return self.timeline_editor.extract_waveform(resolved, cache_dir, bins=bins)
+        except TimelineEditorError as exc:
+            raise ServiceError(400, str(exc)) from exc
+
+    def extract_cover_image(
+        self, payload: TimelineCoverRequest, current_user: UserModel
+    ) -> dict[str, Any]:
+        """Extract a high-quality JPEG cover image from a user's video at `time_sec`."""
+        resolved = self.workspace_service.resolve_video_path(payload.video_path, current_user)
+        user_out = self.workspace_service.user_output_dir(current_user)
+        user_out.mkdir(parents=True, exist_ok=True)
+        stem = _safe_filename_stem(payload.filename, f"{resolved.stem}__cover")
+        out_jpg = self.export_manager.resolve_unique_filepath(user_out, f"{stem}.jpg")
+        try:
+            info = self.timeline_editor.extract_cover_frame(
+                resolved, out_jpg, time_sec=payload.time_sec
+            )
+        except TimelineEditorError as exc:
+            raise ServiceError(400, str(exc)) from exc
+        with self.db.session_scope() as session:
+            self.db.log_activity(
+                session,
+                current_user.id,
+                current_user.username,
+                "extract_cover",
+                f"Trích ảnh bìa '{out_jpg.name}' tại {info['time_sec']}s.",
+            )
+        return info
+
+    def generate_auto_captions(
+        self, payload: TimelineAutoCaptionsRequest, current_user: UserModel
+    ) -> dict[str, Any]:
+        """Transcribe clip sources and map editable caption blocks onto the manual timeline."""
+        source_cache: dict[Path, tuple[list[dict[str, Any]], str]] = {}
+        captions: list[dict[str, Any]] = []
+        used_backend = "none"
+        cursor = 0.0
+        max_words = max(2, int(payload.max_words_per_caption))
+
+        for clip in payload.clips:
+            clip_path = self.workspace_service.resolve_video_path(clip.source_path, current_user)
+            clip_dur = max(0.05, (clip.end_sec - clip.start_sec) / max(0.25, clip.speed))
+            if clip_path not in source_cache:
+                segs: list[dict[str, Any]] = []
+                backend = "none"
+                try:
+                    analysis = self.video_analyzer.analyze(clip_path, enable_asr=True)
+                    backend = str(analysis.audio.asr_backend or "energy_vad")
+                    if analysis.subtitle.transcript_segments:
+                        for seg in analysis.subtitle.transcript_segments:
+                            txt = (seg.text or "").strip()
+                            if txt:
+                                segs.append({"start": seg.start_sec, "end": seg.end_sec, "text": txt})
+                    elif analysis.subtitle.word_timestamps:
+                        chunk_words: list[str] = []
+                        chunk_start = 0.0
+                        chunk_end = 0.0
+                        for wt in analysis.subtitle.word_timestamps:
+                            w = (wt.word or "").strip()
+                            if not w:
+                                continue
+                            if not chunk_words:
+                                chunk_start = wt.start_sec
+                            chunk_words.append(w)
+                            chunk_end = wt.end_sec
+                            if len(chunk_words) >= max_words:
+                                segs.append({"start": chunk_start, "end": chunk_end, "text": " ".join(chunk_words)})
+                                chunk_words = []
+                        if chunk_words:
+                            segs.append({"start": chunk_start, "end": chunk_end, "text": " ".join(chunk_words)})
+                except Exception as exc:
+                    logger.warning("Auto-caption analysis failed for %s: %s", clip_path.name, exc)
+                    backend = "fallback_empty"
+                source_cache[clip_path] = (segs, backend)
+
+            segs, backend = source_cache[clip_path]
+            used_backend = backend
+            for seg in segs:
+                ov_s = max(clip.start_sec, float(seg["start"]))
+                ov_e = min(clip.end_sec, float(seg["end"]))
+                if ov_e - ov_s < 0.15:
+                    continue
+                tl_s = cursor + (ov_s - clip.start_sec) / max(0.25, clip.speed)
+                tl_e = cursor + (ov_e - clip.start_sec) / max(0.25, clip.speed)
+                if clip.reverse:
+                    tl_s_rev = (2.0 * cursor + clip_dur) - tl_e
+                    tl_e_rev = (2.0 * cursor + clip_dur) - tl_s
+                    tl_s, tl_e = max(cursor, tl_s_rev), min(cursor + clip_dur, tl_e_rev)
+                captions.append({
+                    "id": f"cap_{uuid.uuid4().hex[:8]}",
+                    "text": seg["text"][:200],
+                    "startSec": round(tl_s, 2),
+                    "endSec": round(max(tl_s + 0.4, tl_e), 2),
+                    "xPct": 50,
+                    "yPct": 82,
+                    "fontSize": 42,
+                    "fontName": "",
+                    "color": "#FFFFFF",
+                    "bgColor": "#000000",
+                    "bgOpacity": 0.55,
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2,
+                    "shadow": True,
+                    "align": "center",
+                    "animation": "pop",
+                    "bold": True,
+                })
+            cursor += clip_dur
+
+        return {"captions": captions, "count": len(captions), "backend": used_backend}
+
+    def _projects_dir(self, current_user: UserModel) -> Path:
+        return self.workspace_service.user_memory_dir(current_user) / "projects"
+
+    def _safe_project_file(self, project_id: str, current_user: UserModel) -> Path:
+        safe_id = "".join(ch for ch in (project_id or "") if ch.isalnum() or ch in ("_", "-"))[:64]
+        if not safe_id:
+            raise ServiceError(400, "Mã dự án không hợp lệ.")
+        return self._projects_dir(current_user) / f"{safe_id}.json"
+
+    def list_timeline_projects(self, current_user: UserModel) -> dict[str, Any]:
+        pdir = self._projects_dir(current_user)
+        if not pdir.is_dir():
+            return {"count": 0, "projects": []}
+        items: list[dict[str, Any]] = []
+        for entry in pdir.iterdir():
+            if not entry.is_file() or entry.suffix != ".json":
+                continue
+            try:
+                data = json.loads(entry.read_text(encoding="utf-8"))
+                st = data.get("state") or {}
+                items.append({
+                    "project_id": data.get("project_id") or entry.stem,
+                    "name": data.get("name") or entry.stem,
+                    "updated_at": data.get("updated_at") or "",
+                    "clip_count": len(st.get("clips") or []),
+                    "text_count": len(st.get("textOverlays") or []),
+                    "overlay_count": len(st.get("overlays") or []),
+                    "audio_count": len(st.get("audioTracks") or []),
+                })
+            except Exception:
+                continue
+        items.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
+        return {"count": len(items), "projects": items}
+
+    def save_timeline_project(
+        self, payload: TimelineProjectSaveRequest, current_user: UserModel
+    ) -> dict[str, Any]:
+        pdir = self._projects_dir(current_user)
+        pdir.mkdir(parents=True, exist_ok=True)
+        pid = (
+            "".join(ch for ch in payload.project_id if ch.isalnum() or ch in ("_", "-"))[:64]
+            if payload.project_id
+            else f"proj_{uuid.uuid4().hex[:10]}"
+        )
+        now_iso = datetime.now(timezone.utc).isoformat()
+        doc = {
+            "project_id": pid,
+            "name": payload.name.strip()[:120],
+            "updated_at": now_iso,
+            "user_id": current_user.id,
+            "state": payload.state,
+        }
+        target = self._safe_project_file(pid, current_user)
+        target.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"project_id": pid, "name": doc["name"], "updated_at": now_iso}
+
+    def get_timeline_project(self, project_id: str, current_user: UserModel) -> dict[str, Any]:
+        target = self._safe_project_file(project_id, current_user)
+        if not target.is_file():
+            raise ServiceError(404, f"Không tìm thấy dự án nháp: {project_id}")
+        try:
+            return json.loads(target.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ServiceError(500, "Dữ liệu dự án nháp bị lỗi định dạng.") from exc
+
+    def delete_timeline_project(self, project_id: str, current_user: UserModel) -> dict[str, Any]:
+        target = self._safe_project_file(project_id, current_user)
+        if not target.is_file():
+            raise ServiceError(404, f"Không tìm thấy dự án nháp: {project_id}")
+        target.unlink(missing_ok=True)
+        return {"deleted": True, "project_id": project_id}

@@ -24,15 +24,20 @@ from schemas.export import ExportConfigRequest, ExportConfigResponse, ExportTest
 from services.exceptions import ServiceError
 
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
+ALLOWED_OVERLAY_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+ALLOWED_VOICEOVER_AUDIO_EXTENSIONS = {".webm", ".wav", ".mp3", ".m4a", ".ogg"}
 ALLOWED_STREAMABLE_EXTENSIONS = ALLOWED_VIDEO_EXTENSIONS | {
     ".mp3",
     ".wav",
     ".aac",
     ".m4a",
+    ".ogg",
     ".srt",
     ".jpg",
     ".jpeg",
     ".png",
+    ".webp",
+    ".gif",
 }
 
 
@@ -167,14 +172,40 @@ class WorkspaceService:
         raise ServiceError(404, f"Không tìm thấy file video: {cleaned}")
 
     def resolve_streamable_media(self, raw_path: str, current_user: UserModel) -> Path:
-        """Resolve a media/output file inside current_user's allowed media folders."""
+        """Resolve a streamable media file in current_user's folders or read-only assets/."""
+        cleaned = (raw_path or "").strip()
+        if not cleaned:
+            raise ServiceError(400, "Đường dẫn media không được để trống.")
+
+        assets_root = self.settings.assets_dir.resolve()
+        norm = cleaned.replace("\\", "/").lstrip("./")
+        asset_candidates = [
+            assets_root / norm,
+            assets_root / "bgm" / norm,
+            assets_root / "sfx" / norm,
+            assets_root / "broll" / norm,
+        ]
+        if norm.startswith("assets/"):
+            asset_candidates.insert(0, assets_root / norm[len("assets/") :])
+
+        for item in asset_candidates:
+            resolved = item.resolve()
+            if (
+                resolved.is_file()
+                and resolved.is_relative_to(assets_root)
+                and resolved.suffix.lower() in ALLOWED_STREAMABLE_EXTENSIONS
+            ):
+                rel_parts = resolved.relative_to(assets_root).parts
+                if rel_parts and rel_parts[0] in ("bgm", "sfx", "broll"):
+                    return resolved
+
         resolved = self.resolve_video_path(raw_path, current_user)
         if resolved.suffix.lower() not in ALLOWED_STREAMABLE_EXTENSIONS:
             raise ServiceError(403, f"Định dạng file không được phép stream: {resolved.suffix}")
         return resolved
 
     def resolve_asset_or_user_file(self, raw_path: str, current_user: UserModel) -> Path:
-        """Resolve a supporting file (BGM, font, image, SRT) from assets/ or current_user's folders."""
+        """Resolve a supporting file (BGM, font, SFX, B-roll, LUT, image, SRT) from assets/ or user folders."""
         cleaned = (raw_path or "").strip()
         if not cleaned:
             raise ServiceError(400, "Đường dẫn tài nguyên không được để trống.")
@@ -198,6 +229,7 @@ class WorkspaceService:
             assets_root / "fonts" / norm,
             assets_root / "sfx" / norm,
             assets_root / "broll" / norm,
+            assets_root / "luts" / norm,
         ]
         if norm.startswith("assets/"):
             asset_candidates.insert(0, assets_root / norm[len("assets/") :])
@@ -208,6 +240,72 @@ class WorkspaceService:
                 return resolved
 
         return self.resolve_video_path(cleaned, current_user)
+
+    def save_uploaded_overlay(
+        self, filename: str, content: bytes, current_user: UserModel
+    ) -> dict[str, Any]:
+        """Save an uploaded PNG/JPG/WebP/GIF overlay image into current_user's private overlays dir."""
+        original_name = Path(filename or "overlay.png").name
+        suffix = Path(original_name).suffix.lower() or ".png"
+        if suffix not in ALLOWED_OVERLAY_IMAGE_EXTENSIONS:
+            raise ServiceError(400, f"Định dạng ảnh không hỗ trợ: {suffix}")
+        if not content:
+            raise ServiceError(400, "File ảnh rỗng.")
+        if len(content) > 20 * 1024 * 1024:
+            raise ServiceError(413, "Ảnh phủ vượt quá giới hạn 20 MB.")
+
+        dest_dir = self.user_input_dir(current_user) / "overlays"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        target = self.export_manager.resolve_unique_filepath(dest_dir, original_name)
+        tmp = target.with_name(f".{target.name}.tmp")
+        try:
+            tmp.write_bytes(content)
+            os.replace(tmp, target)
+        finally:
+            tmp.unlink(missing_ok=True)
+        rel_path = f"input/user_{current_user.id}/overlays/{target.name}"
+        return {
+            "filename": target.name,
+            "path": str(target),
+            "relative_path": rel_path,
+            "size_bytes": target.stat().st_size,
+        }
+
+    def save_uploaded_audio(
+        self, filename: str, content: bytes, current_user: UserModel
+    ) -> dict[str, Any]:
+        """Save an uploaded voiceover/audio clip into current_user's private voiceovers dir."""
+        original_name = Path(filename or "voiceover.webm").name
+        suffix = Path(original_name).suffix.lower() or ".webm"
+        if suffix not in ALLOWED_VOICEOVER_AUDIO_EXTENSIONS:
+            raise ServiceError(400, f"Định dạng âm thanh không hỗ trợ: {suffix}")
+        if not content:
+            raise ServiceError(400, "File âm thanh rỗng.")
+        if len(content) > 30 * 1024 * 1024:
+            raise ServiceError(413, "File âm thanh vượt quá giới hạn 30 MB.")
+
+        dest_dir = self.user_input_dir(current_user) / "voiceovers"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        target = self.export_manager.resolve_unique_filepath(dest_dir, original_name)
+        tmp = target.with_name(f".{target.name}.tmp")
+        try:
+            tmp.write_bytes(content)
+            os.replace(tmp, target)
+        finally:
+            tmp.unlink(missing_ok=True)
+        dur = 0.0
+        try:
+            dur = float(self.video_analyzer.probe_metadata(target).duration_sec or 0.0)
+        except Exception:
+            dur = 0.0
+        rel_path = f"input/user_{current_user.id}/voiceovers/{target.name}"
+        return {
+            "filename": target.name,
+            "path": str(target),
+            "relative_path": rel_path,
+            "size_bytes": target.stat().st_size,
+            "duration_sec": round(dur, 3),
+        }
 
     def save_uploaded_video(
         self, filename: str, content: bytes, current_user: UserModel

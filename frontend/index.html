@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Framemint — AI Video Editing Automation</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261216b" onerror="this.onerror=null;this.href='./styles.css';" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261221b" onerror="this.onerror=null;this.href='./styles.css';" />
   <!--__PY_BOOTSTRAP__-->
 </head>
 <body>
@@ -139,7 +139,18 @@
       </div>
 
       <div class="topbar-right">
-        <button id="btn-undo-action" class="icon-btn desktop-only-btn" type="button" title="Hoàn tác phân đoạn" aria-label="Hoàn tác">
+        <div class="projects-menu-wrap desktop-only-btn">
+          <button id="btn-save-project" class="btn btn-outline btn-xs" type="button" title="Lưu bản nháp Timeline hiện tại">💾 Lưu nháp</button>
+          <button id="btn-open-projects" class="btn btn-ghost btn-xs" type="button" title="Mở dự án đã lưu">📂 Dự án</button>
+          <div id="projects-popover" class="projects-popover hidden">
+            <div class="acc-head">
+              <strong>Dự án nháp đã lưu</strong>
+              <button id="btn-close-projects" class="icon-btn" type="button" aria-label="Đóng">✕</button>
+            </div>
+            <div id="projects-list" class="projects-list"><p class="muted-sm">Chưa có dự án nháp.</p></div>
+          </div>
+        </div>
+        <button id="btn-undo-action" class="icon-btn desktop-only-btn" type="button" title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
             <path d="M9 14L4 9l5-5" />
             <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
@@ -511,7 +522,8 @@
 
         <div class="stage-viewport">
           <div id="preview-canvas-frame" class="canvas-frame" data-ratio="9:16">
-            <video id="studio-video-player" class="hidden" controls playsinline></video>
+            <video id="studio-video-player" class="hidden" playsinline></video>
+            <div id="stage-overlay-layer" class="stage-overlay-layer" aria-label="Lớp chữ xem trước"></div>
             <div id="stage-empty-state" class="empty-stage">
               <span class="stage-hook-pill">Hook</span>
               <div class="stage-subject-orb" aria-hidden="true"></div>
@@ -520,6 +532,7 @@
               </div>
             </div>
           </div>
+          <audio id="studio-bgm-player" class="hidden" preload="auto"></audio>
           <div id="stage-preview-caption" class="stage-caption">Xem trước · 9:16 · 00:00</div>
           <button id="btn-mobile-ai-pill" class="mobile-ai-pill" type="button">
             <span>✦</span> Dựng tự động bằng AI
@@ -527,8 +540,105 @@
         </div>
       </main>
 
-      <!-- Right AI Assistant & Inspector Panel -->
+      <!-- Right Contextual Inspector & AI Assistant Panel -->
       <aside id="studio-inspector" class="studio-inspector">
+        <div class="inspector-mode-tabs" role="tablist" aria-label="Chế độ chỉnh sửa">
+          <button id="btn-inspector-tab-manual" class="inspector-mode-btn active" type="button" data-inspector-tab="manual" role="tab" aria-selected="true">✂ Chỉnh tay</button>
+          <button id="btn-inspector-tab-ai" class="inspector-mode-btn" type="button" data-inspector-tab="ai" role="tab" aria-selected="false">✦ Trợ lý AI</button>
+        </div>
+
+        <div id="inspector-tab-manual" class="inspector-tab-pane">
+          <div class="inspector-card manual-editor-card">
+            <div class="assistant-head-row">
+              <div class="assistant-head">
+                <span class="sparkle-ico">✂</span>
+                <strong id="manual-inspector-title">Thuộc tính Timeline</strong>
+              </div>
+              <button id="btn-reset-manual-timeline" class="btn btn-ghost btn-xs" type="button" title="Khôi phục video gốc">↺ Gốc</button>
+            </div>
+            <div id="manual-inspector-body" class="stack-sm">
+              <p class="muted-sm" style="margin:0;">Chọn một video từ Thư viện hoặc nhấp vào một clip trên Timeline bên dưới để cắt, đổi tốc độ, chỉnh màu, thêm chữ và nhạc nền như CapCut.</p>
+            </div>
+          </div>
+
+          <div class="inspector-card stack-sm manual-render-card">
+            <div class="manual-prop-title">Khung hình &amp; Tùy chọn Xuất file</div>
+            <div class="inline-2">
+              <label class="field-sm">
+                <span>Khớp khung</span>
+                <select id="manual-fit-mode" aria-label="Chế độ khớp khung">
+                  <option value="crop">Crop (Lấp đầy)</option>
+                  <option value="blur_bg">Nền mờ (Blur 9:16)</option>
+                  <option value="pad">Pad (Viền đen)</option>
+                </select>
+              </label>
+              <label class="field-sm">
+                <span>Chia màn hình</span>
+                <select id="manual-split-screen" aria-label="Chế độ chia màn hình">
+                  <option value="none">Tắt</option>
+                  <option value="horizontal">Chia ngang (2 clip)</option>
+                  <option value="vertical">Chia dọc (2 clip)</option>
+                </select>
+              </label>
+            </div>
+            <div class="inline-2">
+              <label class="field-sm">
+                <span>Độ phân giải</span>
+                <select id="manual-resolution" aria-label="Độ phân giải xuất">
+                  <option value="540p">540p (Nháp)</option>
+                  <option value="720p">720p (HD)</option>
+                  <option value="1080p" selected>1080p (Full HD)</option>
+                  <option value="2k">2K</option>
+                  <option value="4k">4K</option>
+                </select>
+              </label>
+              <label class="field-sm">
+                <span>Chất lượng</span>
+                <select id="manual-quality" aria-label="Chất lượng xuất">
+                  <option value="high" selected>Cao (CRF 18)</option>
+                  <option value="medium">Trung bình (CRF 22)</option>
+                  <option value="low">Nhẹ (CRF 27)</option>
+                </select>
+              </label>
+            </div>
+            <div class="inline-3">
+              <label class="field-sm">
+                <span>Định dạng</span>
+                <select id="manual-output-format" aria-label="Định dạng xuất">
+                  <option value="mp4" selected>MP4</option>
+                  <option value="gif">GIF</option>
+                  <option value="mp3">MP3</option>
+                  <option value="wav">WAV</option>
+                </select>
+              </label>
+              <label class="field-sm">
+                <span>Codec</span>
+                <select id="manual-codec" aria-label="Codec xuất">
+                  <option value="h264" selected>H.264</option>
+                  <option value="h265">H.265</option>
+                </select>
+              </label>
+              <label class="field-sm">
+                <span>FPS</span>
+                <select id="manual-fps-select" aria-label="FPS xuất">
+                  <option value="24">24</option>
+                  <option value="30" selected>30</option>
+                  <option value="60">60</option>
+                </select>
+              </label>
+            </div>
+            <button id="btn-render-manual-timeline" class="btn btn-primary btn-full" type="button">🎬 Render bản chỉnh tay</button>
+            <div class="inline-2">
+              <button id="btn-render-manual-preview" class="btn btn-outline btn-xs" type="button">Xem nhanh 540p</button>
+              <button id="btn-extract-cover" class="btn btn-outline btn-xs" type="button">📸 Chụp ảnh bìa</button>
+            </div>
+            <div class="muted-sm manual-shortcuts-hint">
+              Phím tắt: <code>Space</code> Phát · <code>S</code> Tách · <code>Del</code> Xóa · <code>←/→</code> ±0.1s · <code>Ctrl+Z</code> Hoàn tác
+            </div>
+          </div>
+        </div>
+
+        <div id="inspector-tab-ai" class="inspector-tab-pane hidden">
         <div class="inspector-card ai-local-card">
           <div class="assistant-head-row">
             <div class="assistant-head">
@@ -681,52 +791,100 @@
           </div>
           <div id="profile-rules-glance" class="glance-list" style="margin-top:8px;"></div>
         </details>
+        </div>
       </aside>
     </div>
 
-    <!-- Bottom Multi-Track Timeline Dock -->
+    <!-- Bottom CapCut-Style Multi-Track Timeline Dock -->
     <footer class="timeline-dock">
       <div class="timeline-toolbar">
         <div class="transport-group">
+          <button id="btn-timeline-start" class="icon-btn timeline-mini-btn" type="button" title="Về đầu timeline" aria-label="Về đầu">⏮</button>
+          <button id="btn-timeline-step-back" class="icon-btn timeline-mini-btn" type="button" title="Lùi 0.1 giây" aria-label="Lùi 0.1s">‹</button>
           <button id="btn-timeline-play" class="play-circle-btn" type="button" aria-label="Phát hoặc tạm dừng">▶</button>
+          <button id="btn-timeline-step-fwd" class="icon-btn timeline-mini-btn" type="button" title="Tới 0.1 giây" aria-label="Tới 0.1s">›</button>
           <span id="timeline-timecode" class="timecode">00:00.0 / 00:00.0</span>
-          <button id="btn-timeline-cut" class="icon-btn" type="button" title="Lập kế hoạch cắt cảnh">✂</button>
         </div>
-        <div id="studio-plan-summary" class="timeline-summary">
-          Chọn video rồi nhấn "Dựng tự động bằng AI" hoặc ✂ để xem timeline Hook → Main → Ending.
+
+        <div class="timeline-actions-group" role="toolbar" aria-label="Công cụ cắt ghép Timeline">
+          <button id="btn-timeline-cut" class="tl-tool-btn" type="button" title="Tách clip tại vị trí Playhead (phím S)">✂ Tách</button>
+          <button id="btn-timeline-delete" class="tl-tool-btn" type="button" title="Xóa mục đang chọn (Delete)">🗑 Xóa</button>
+          <button id="btn-timeline-duplicate" class="tl-tool-btn" type="button" title="Nhân bản mục đang chọn">⧉ Nhân bản</button>
+          <button id="btn-timeline-freeze" class="tl-tool-btn" type="button" title="Chèn khung đóng băng 2s tại Playhead">❄ Đóng băng</button>
+          <button id="btn-timeline-detach-audio" class="tl-tool-btn" type="button" title="Tách riêng âm thanh khỏi clip">🔇 Tách tiếng</button>
+          <button id="btn-timeline-move-left" class="tl-tool-btn" type="button" title="Đưa clip sang trái">◀</button>
+          <button id="btn-timeline-move-right" class="tl-tool-btn" type="button" title="Đưa clip sang phải">▶</button>
+          <span class="tl-sep" aria-hidden="true"></span>
+          <input id="overlay-upload-input" class="hidden-file-input" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,image/*" />
+          <button id="btn-timeline-add-overlay" class="tl-tool-btn" type="button" title="Chèn ảnh/logo/sticker PNG chồng lên video">🖼+ PIP</button>
+          <button id="btn-timeline-add-blur" class="tl-tool-btn" type="button" title="Thêm khung làm mờ/che mặt">▦+ Che mờ</button>
+          <button id="btn-timeline-add-text" class="tl-tool-btn accent" type="button" title="Chèn lớp chữ tại Playhead">T+ Chữ</button>
+          <button id="btn-timeline-auto-captions" class="tl-tool-btn accent" type="button" title="Tạo phụ đề tự động bằng Whisper AI để tự sửa">💬 Phụ đề AI</button>
+          <button id="btn-timeline-add-audio" class="tl-tool-btn teal" type="button" title="Thêm nhạc nền">♪+ Nhạc</button>
+          <button id="btn-timeline-add-sfx" class="tl-tool-btn teal" type="button" title="Chèn hiệu ứng âm thanh (SFX) tại Playhead">🔊+ SFX</button>
+          <button id="btn-timeline-record-voice" class="tl-tool-btn" type="button" title="Thu âm giọng lồng tiếng từ Micro">🎙 Thu âm</button>
+          <button id="btn-timeline-snap" class="tl-tool-btn active" type="button" title="Bật/tắt hút nam châm (Snap) vào mép clip">🧲 Snap</button>
+        </div>
+
+        <div class="timeline-zoom-group">
+          <span id="studio-plan-summary" class="timeline-summary">Chọn video để bắt đầu cắt ghép</span>
+          <button id="btn-timeline-zoom-out" class="icon-btn timeline-mini-btn" type="button" title="Thu nhỏ timeline">−</button>
+          <input id="timeline-zoom-range" class="tl-zoom-slider" type="range" min="20" max="180" value="56" aria-label="Thu phóng timeline" />
+          <button id="btn-timeline-zoom-in" class="icon-btn timeline-mini-btn" type="button" title="Phóng to timeline">+</button>
+          <button id="btn-timeline-zoom-fit" class="btn btn-ghost btn-xs" type="button" title="Vừa khung nhìn">Vừa</button>
         </div>
       </div>
 
-      <div class="timeline-ruler" aria-hidden="true">
-        <span>0:00</span><span>0:10</span><span>0:20</span><span>0:30</span><span>0:40</span>
-      </div>
+      <div class="timeline-body">
+        <div class="track-labels-col">
+          <div class="tl-ruler-corner">⏱</div>
+          <div class="track-label-row">
+            <span>Video</span>
+            <button type="button" class="track-mini-toggle" data-track-lock="video" title="Khóa track video">🔓</button>
+          </div>
+          <div class="track-label-row desktop-track-extra">
+            <span>PIP/Mờ</span>
+            <button type="button" class="track-mini-toggle" data-track-hide="overlay" title="Ẩn/hiện lớp phủ">👁</button>
+          </div>
+          <div class="track-label-row desktop-track-extra">
+            <span>Chữ/PĐ</span>
+            <button type="button" class="track-mini-toggle" data-track-hide="text" title="Ẩn/hiện lớp chữ">👁</button>
+          </div>
+          <div class="track-label-row desktop-track-extra">
+            <span>Âm thanh</span>
+            <button type="button" class="track-mini-toggle" data-track-mute="audio" title="Tắt/bật track âm thanh">🔊</button>
+          </div>
+        </div>
 
-      <div class="timeline-tracks">
-        <div id="timeline-playhead" class="timeline-playhead" style="left:22%;"></div>
-        <div class="track-row">
-          <div class="track-label">Video</div>
-          <div id="timeline-track-segments" class="track-lane">
-            <div class="tl-demo-seg hook">Hook</div>
-            <div class="tl-demo-seg main">Main · Nội dung chính</div>
-            <div class="tl-demo-seg ending">Ending</div>
-          </div>
-        </div>
-        <div class="track-row desktop-track-extra">
-          <div class="track-label">Phụ đề</div>
-          <div id="timeline-track-scenes" class="track-lane sub-lane">
-            <span class="tl-sub-chip">Xin chào</span>
-            <span class="tl-sub-chip">Đừng bỏ lỡ phần cuối</span>
-            <span class="tl-sub-chip">Mẹo số một</span>
-            <span class="tl-sub-chip">Cách làm rất đơn giản</span>
-            <span class="tl-sub-chip">Cảm ơn</span>
-          </div>
-        </div>
-        <div class="track-row desktop-track-extra">
-          <div class="track-label">Âm thanh</div>
-          <div id="timeline-track-audio" class="track-lane audio-lane">
-            <svg class="waveform-svg" viewBox="0 0 600 24" preserveAspectRatio="none" aria-hidden="true">
-              <polyline fill="none" stroke="#8b7ef5" stroke-width="1.5" points="0,12 18,5 36,19 54,8 72,17 90,4 108,20 126,9 144,16 162,6 180,18 198,7 216,17 234,5 252,19 270,8 288,16 306,4 324,20 342,9 360,17 378,6 396,18 414,7 432,16 450,5 468,19 486,8 504,17 522,6 540,18 558,8 576,16 600,12" />
-            </svg>
+        <div id="timeline-scroll-area" class="timeline-scroll-area">
+          <div id="timeline-canvas" class="timeline-canvas">
+            <div id="timeline-ruler" class="timeline-ruler" role="slider" aria-label="Thước thời gian">
+              <span>0:00</span><span>0:05</span><span>0:10</span>
+            </div>
+
+            <div class="timeline-tracks">
+              <div id="timeline-playhead" class="timeline-playhead" style="left:0px;">
+                <span class="playhead-knob" aria-hidden="true"></span>
+              </div>
+
+              <div id="timeline-track-segments" class="track-lane video-lane">
+                <div class="tl-demo-seg hook">Hook</div>
+                <div class="tl-demo-seg main">Main · Nội dung chính</div>
+                <div class="tl-demo-seg ending">Ending</div>
+              </div>
+
+              <div id="timeline-track-overlays" class="track-lane overlay-lane desktop-track-extra">
+                <span class="tl-sub-chip" style="display:inline-flex;margin:3px 6px;">Nhấn "🖼+ PIP" hoặc "▦+ Che mờ"</span>
+              </div>
+
+              <div id="timeline-track-scenes" class="track-lane sub-lane desktop-track-extra">
+                <span class="tl-sub-chip">Nhấn "T+ Chữ" hoặc "💬 Phụ đề AI"</span>
+              </div>
+
+              <div id="timeline-track-audio" class="track-lane audio-lane desktop-track-extra">
+                <canvas id="timeline-waveform-canvas" class="waveform-canvas"></canvas>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -810,8 +968,12 @@
             <span>Lưu bản dựng AI hiện tại (nhanh, không render lại)</span>
           </label>
           <label class="radio-row">
+            <input type="radio" name="export-source-mode" value="manual" id="rad-export-manual" />
+            <span>Render từ Timeline chỉnh tay rồi lưu</span>
+          </label>
+          <label class="radio-row">
             <input type="radio" name="export-source-mode" value="render" id="rad-export-render" checked />
-            <span>Dựng / Render mới rồi lưu</span>
+            <span>Dựng / Render AI mới rồi lưu</span>
           </label>
         </div>
 
@@ -847,6 +1009,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=20261216b" onerror="this.onerror=null;const s=document.createElement('script');s.src='./app.js';document.body.appendChild(s);"></script>
+  <script src="/static/app.js?v=20261221b" onerror="this.onerror=null;const s=document.createElement('script');s.src='./app.js';document.body.appendChild(s);"></script>
 </body>
 </html>

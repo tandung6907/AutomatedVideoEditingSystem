@@ -12,9 +12,6 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
-
 from config.settings import Settings, get_settings
 from core.media_tools import resolve_ffmpeg_bin
 from schemas.editing import EditingPlan, TimelineSegment
@@ -389,7 +386,13 @@ class PromptVideoGenerator:
                 return str(cand)
         return None
 
-    def _load_font(self, size: int, *, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    def _load_font(self, size: int, *, bold: bool = False) -> Any:
+        try:
+            from PIL import ImageFont
+        except ImportError as exc:
+            raise VideoGeneratorError(
+                "Thiếu thư viện Pillow để tạo video từ prompt. Hãy cài đặt: pip install Pillow"
+            ) from exc
         path = self._find_font_path(bold=bold)
         if path:
             try:
@@ -400,9 +403,9 @@ class PromptVideoGenerator:
 
     @staticmethod
     def _wrap_text(
-        draw: ImageDraw.ImageDraw,
+        draw: Any,
         text: str,
-        font: ImageFont.ImageFont,
+        font: Any,
         max_width: int,
     ) -> list[str]:
         words = (text or "").split()
@@ -432,6 +435,14 @@ class PromptVideoGenerator:
         total_scenes: int,
         out_png: Path,
     ) -> None:
+        try:
+            import numpy as np
+            from PIL import Image, ImageDraw
+        except ImportError as exc:
+            raise VideoGeneratorError(
+                "Thiếu thư viện numpy hoặc Pillow để tạo video từ prompt. Hãy cài đặt: pip install numpy Pillow"
+            ) from exc
+
         # Smooth vertical + diagonal gradient background via numpy
         y_grid = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
         x_grid = np.linspace(0.0, 1.0, width, dtype=np.float32)[None, :]
@@ -495,7 +506,6 @@ class PromptVideoGenerator:
             head_lines = self._wrap_text(draw, headline, head_font, content_w)
 
         line_gap = int(head_size * 1.28)
-        total_head_h = len(head_lines) * line_gap
         head_y = int(height * 0.30)
         for line in head_lines:
             lbox = draw.textbbox((0, 0), line, font=head_font)

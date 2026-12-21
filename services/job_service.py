@@ -98,8 +98,6 @@ class JobService:
         *,
         user_id: int,
         username: str,
-        user_email: str,
-        full_name: str,
         title_prefix: str = "Job",
         enable_asr: bool = True,
         use_claude: bool = True,
@@ -148,17 +146,28 @@ class JobService:
                     qc_score=float(cp.qc_score if cp.qc_score is not None else 100.0),
                 )
 
-        if user_email and "@" in user_email:
-            try:
-                self.email_service.send_job_completed_email(
-                    to_email=user_email,
-                    full_name=full_name,
-                    job_id=cp.job_id,
-                    filename=p.name,
-                    qc_score=cp.qc_score,
-                )
-            except Exception as exc:
-                logger.debug("Job completion email skipped: %s", exc)
+    def _send_job_completed_email(
+        self,
+        cp: JobCheckpoint,
+        *,
+        user_email: str,
+        full_name: str,
+    ) -> None:
+        if cp.status != "completed":
+            return
+        rec_path = cp.exported_path or cp.rendered_path or ""
+        if not rec_path or not user_email or "@" not in user_email:
+            return
+        try:
+            self.email_service.send_job_completed_email(
+                to_email=user_email,
+                full_name=full_name,
+                job_id=cp.job_id,
+                filename=Path(rec_path).name,
+                qc_score=cp.qc_score,
+            )
+        except Exception as exc:
+            logger.debug("Job completion email skipped: %s", exc)
 
     def _dispatch_job_execution(
         self,
@@ -205,16 +214,19 @@ class JobService:
                     use_claude=use_claude,
                     auto_repair=auto_repair,
                     raise_on_error=False,
+                    on_before_complete=lambda completed_cp: self._record_completed_job_in_db(
+                        completed_cp,
+                        user_id=user_id,
+                        username=username,
+                        title_prefix=title_prefix,
+                        enable_asr=enable_asr,
+                        use_claude=use_claude,
+                    ),
                 )
-                self._record_completed_job_in_db(
+                self._send_job_completed_email(
                     done_cp,
-                    user_id=user_id,
-                    username=username,
                     user_email=user_email,
                     full_name=full_name,
-                    title_prefix=title_prefix,
-                    enable_asr=enable_asr,
-                    use_claude=use_claude,
                 )
                 with self._db_lock:
                     with self.db.session_scope() as session:
@@ -330,18 +342,21 @@ class JobService:
                         use_claude=use_claude,
                         auto_repair=auto_repair,
                         raise_on_error=False,
+                        on_before_complete=lambda completed_cp: self._record_completed_job_in_db(
+                            completed_cp,
+                            user_id=user_id,
+                            username=username,
+                            title_prefix="Batch",
+                            enable_asr=enable_asr,
+                            use_claude=use_claude,
+                        ),
                     )
                     if done_cp.status == "completed":
                         succeeded += 1
-                    self._record_completed_job_in_db(
+                    self._send_job_completed_email(
                         done_cp,
-                        user_id=user_id,
-                        username=username,
                         user_email=user_email,
                         full_name=full_name,
-                        title_prefix="Batch",
-                        enable_asr=enable_asr,
-                        use_claude=use_claude,
                     )
                 except Exception as exc:
                     logger.exception("Async batch job %s crashed: %s", jid, exc)

@@ -181,6 +181,7 @@ class JobManager:
         auto_repair: bool = True,
         stop_after_stage: JobStageName | None = None,
         raise_on_error: bool = True,
+        on_before_complete: Callable[[JobCheckpoint], None] | None = None,
     ) -> JobCheckpoint:
         """Run or resume a job stage-by-stage, skipping already-completed stages."""
         cp = self.load_job(job_id)
@@ -404,9 +405,12 @@ class JobManager:
                         }
                     )
 
-            cp = cp.model_copy(
+            final_cp = cp.model_copy(
                 update={"status": "completed", "current_stage": None, "progress_percent": 100}
             )
+            if on_before_complete is not None:
+                on_before_complete(final_cp)
+            cp = final_cp
             self.save_checkpoint(cp)
             return cp
 
