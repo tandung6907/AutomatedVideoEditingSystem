@@ -27,6 +27,19 @@ class Settings(BaseSettings):
     claude_cli_enabled: bool = Field(default=True, alias="CLAUDE_CLI_ENABLED")
     claude_cli_bin: str = Field(default="claude", alias="CLAUDE_CLI_BIN")
     claude_cli_timeout_sec: int = Field(default=120, alias="CLAUDE_CLI_TIMEOUT_SEC")
+    # Free & Optional AI Media Generation Providers
+    pexels_api_key: str = Field(default="", alias="PEXELS_API_KEY")
+    pixabay_api_key: str = Field(default="", alias="PIXABAY_API_KEY")
+    gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
+    gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
+    gemini_veo_model: str = Field(default="veo-3.1-generate-preview", alias="GEMINI_VEO_MODEL")
+    hf_api_token: str = Field(default="", alias="HF_API_TOKEN")
+    hf_image_model: str = Field(default="black-forest-labs/FLUX.1-schnell", alias="HF_IMAGE_MODEL")
+    pollinations_enabled: bool = Field(default=True, alias="POLLINATIONS_ENABLED")
+    tts_enabled: bool = Field(default=True, alias="TTS_ENABLED")
+    tts_voice_vi: str = Field(default="vi-VN-HoaiMyNeural", alias="TTS_VOICE_VI")
+    tts_voice_en: str = Field(default="en-US-AriaNeural", alias="TTS_VOICE_EN")
+    ai_media_network_enabled: bool = Field(default=True, alias="AI_MEDIA_NETWORK_ENABLED")
     whisper_model: str = Field(default="base", alias="WHISPER_MODEL")
     whisper_device: str = Field(default="auto", alias="WHISPER_DEVICE")
     use_gpu: str = Field(default="auto", alias="USE_GPU")
@@ -52,10 +65,12 @@ class Settings(BaseSettings):
     default_admin_password: str = Field(default="Admin@123", alias="DEFAULT_ADMIN_PASSWORD")
 
     # Multi-user safety & cloud deployment limits
-    max_upload_size_mb: int = Field(default=100, alias="MAX_UPLOAD_SIZE_MB")
+    max_upload_size_mb: int = Field(default=1024, alias="MAX_UPLOAD_SIZE_MB")
     max_video_duration_sec: int = Field(default=1800, alias="MAX_VIDEO_DURATION_SEC")
     auth_rate_limit_per_minute: int = Field(default=60, alias="AUTH_RATE_LIMIT_PER_MINUTE")
     default_register_role: str = Field(default="viewer", alias="DEFAULT_REGISTER_ROLE")
+    local_mode: bool = Field(default=False, alias="LOCAL_MODE")
+    protect_web_source: bool = Field(default=True, alias="PROTECT_WEB_SOURCE")
 
     # Real Email Verification & Notifications
     require_email_verification: bool = Field(default=False, alias="REQUIRE_EMAIL_VERIFICATION")

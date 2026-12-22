@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from core.auth import PERMISSION_LABELS, has_permission
@@ -25,6 +27,7 @@ from schemas.editing import (
 from schemas.memory import MemoryPreferenceRequest
 from schemas.quality import QualityInspectRequest
 from schemas.timeline import (
+    TimelineAiSuggestRequest,
     TimelineAutoCaptionsRequest,
     TimelineCoverRequest,
     TimelineProjectSaveRequest,
@@ -169,6 +172,8 @@ class AIEditRequest(BaseModel):
     prompt: str = Field(min_length=2, max_length=2000)
     target_aspect_ratio: str = Field(default="9:16", max_length=16)
     profile_name: str = Field(default="sample_viral_tiktok", max_length=80)
+    visual_mode: str = Field(default="auto", max_length=32)
+    enable_voiceover: bool = True
     preview: bool = False
     auto_export: bool = False
     dry_run: bool = False
@@ -208,6 +213,8 @@ def run_studio_ai_edit(
         prompt=payload.prompt,
         target_aspect_ratio=payload.target_aspect_ratio,
         profile_name=payload.profile_name,
+        visual_mode=payload.visual_mode,
+        enable_voiceover=payload.enable_voiceover,
         preview=payload.preview,
         auto_export=payload.auto_export,
         dry_run=payload.dry_run,
@@ -222,6 +229,82 @@ def render_manual_timeline_endpoint(
     current_user: UserModel = Depends(require_permission("export:test")),
 ) -> TimelineRenderResponse:
     return ctx.studio_service.render_manual_timeline(payload, current_user)
+
+
+@router.post("/studio/timeline/render-async", status_code=202)
+def render_manual_timeline_async_endpoint(
+    payload: TimelineRenderRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.studio_service.start_manual_timeline_render_async(payload, current_user)
+
+
+@router.get("/studio/timeline/render-jobs/{render_id}")
+def get_timeline_render_job_endpoint(
+    render_id: str,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.studio_service.get_timeline_render_job(render_id, current_user)
+
+
+@router.get("/studio/timeline/render-jobs/{render_id}/events")
+async def stream_timeline_render_events_endpoint(
+    render_id: str,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(get_current_user_for_media),
+) -> StreamingResponse:
+    if not has_permission(current_user.role, "dashboard:view"):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Không có quyền: {PERMISSION_LABELS.get('dashboard:view', 'dashboard:view')}",
+        )
+    # Validate job existence & ownership before opening stream
+    ctx.studio_service.get_timeline_render_job(render_id, current_user)
+
+    async def _event_gen():
+        last_key = None
+        for _ in range(900):  # up to ~4.5 minutes
+            try:
+                job = ctx.studio_service.get_timeline_render_job(render_id, current_user)
+            except Exception:
+                break
+            cur_key = (job.get("status"), job.get("progress_pct"), job.get("message"))
+            if cur_key != last_key:
+                last_key = cur_key
+                yield f"data: {json.dumps(job, ensure_ascii=False)}\n\n"
+            if job.get("status") in ("completed", "failed", "cancelled"):
+                break
+            await asyncio.sleep(0.3)
+
+    return StreamingResponse(
+        _event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/studio/timeline/render-jobs/{render_id}/cancel")
+def cancel_timeline_render_job_endpoint(
+    render_id: str,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.studio_service.cancel_timeline_render_job(render_id, current_user)
+
+
+@router.post("/studio/timeline/ai-suggest")
+def suggest_timeline_edits_endpoint(
+    payload: TimelineAiSuggestRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.studio_service.suggest_timeline_edits(payload, current_user)
 
 
 @router.get("/studio/timeline/thumbnails")

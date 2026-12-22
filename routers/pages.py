@@ -46,11 +46,16 @@ def _render_frontend_html(ctx: AppContext, default_view: str) -> HTMLResponse:
         raise HTTPException(status_code=404, detail="Không tìm thấy frontend/index.html")
 
     html_raw = index_path.read_text(encoding="utf-8")
+    is_local_mode = bool(
+        ctx.settings.local_mode and ctx.settings.api_host in ("127.0.0.1", "localhost")
+    )
     bootstrap = {
         "rendered_by": "python-fastapi",
         "python_pid": os.getpid(),
         "default_view": default_view,
         "auth_required": True,
+        "local_mode": is_local_mode,
+        "protect_web_source": bool(ctx.settings.protect_web_source),
         "show_demo_admin_hint": ctx.settings.default_admin_password == "Admin@123",
         "health": _build_health(ctx).model_dump(mode="json"),
         "roles_meta": {

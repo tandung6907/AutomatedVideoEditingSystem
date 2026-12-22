@@ -1,11 +1,12 @@
 """FastAPI application factory assembling services, routers, security headers, and DB."""
-# ruff: noqa: E402
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 # Ensure project root is importable regardless of launch CWD
@@ -55,7 +56,6 @@ from services import (
     WorkspaceService,
 )
 
-
 logger = logging.getLogger(__name__)
 
 _INSECURE_DEFAULT_JWT_SECRETS = {"video-ai-editor-dev-jwt-secret-change-in-production-2026", "", "changeme"}
@@ -73,6 +73,29 @@ def _warn_insecure_defaults(settings) -> None:
         logger.warning(
             "DEFAULT_ADMIN_PASSWORD đang là 'Admin@123'. Hãy đổi mật khẩu admin trước khi mở hệ thống ra Internet."
         )
+
+
+def _install_windows_proactor_disconnect_filter(loop: asyncio.AbstractEventLoop) -> None:
+    """Suppress benign WinError 10054 logs emitted when browsers abort range requests on Windows."""
+    if sys.platform != "win32":
+        return
+    prev_handler = loop.get_exception_handler()
+
+    def _filtered_handler(active_loop: asyncio.AbstractEventLoop, context: dict) -> None:
+        exc = context.get("exception")
+        if isinstance(exc, ConnectionResetError):
+            winerr = getattr(exc, "winerror", None)
+            if winerr == 10054 or exc.errno == 10054:
+                msg = str(context.get("message", ""))
+                handle_str = str(context.get("handle", ""))
+                if "_call_connection_lost" in msg or "_call_connection_lost" in handle_str:
+                    return
+        if prev_handler is not None:
+            prev_handler(active_loop, context)
+        else:
+            active_loop.default_exception_handler(context)
+
+    loop.set_exception_handler(_filtered_handler)
 
 
 def create_app() -> FastAPI:
@@ -144,10 +167,16 @@ def create_app() -> FastAPI:
         email_service=email_service,
     )
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        _install_windows_proactor_disconnect_filter(asyncio.get_running_loop())
+        yield
+
     app = FastAPI(
         title="Framemint — AI Video Editing Automation API",
         version="2.3.0",
         description="Multi-user Production FastAPI Backend cho Framemint.",
+        lifespan=lifespan,
     )
     app.state.db = db
     app.state.ctx = AppContext(
@@ -179,12 +208,23 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
+        path = request.url.path
+        if path.startswith("/static/"):
+            rel_static = path[len("/static/"):]
+            segments = [seg for seg in rel_static.split("/") if seg]
+            lower_path = path.lower()
+            if (
+                lower_path.endswith((".map", ".py", ".env", ".bak", ".sql"))
+                or any(seg.startswith(".") for seg in segments)
+            ):
+                return JSONResponse(status_code=404, content={"detail": "Not found"})
         response = await call_next(request)
         response.headers.setdefault("X-Request-ID", uuid.uuid4().hex[:12])
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        path = request.url.path
+        if settings.protect_web_source:
+            response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
         if path in ("/", "/login", "/register") or path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache, must-revalidate"
         return response

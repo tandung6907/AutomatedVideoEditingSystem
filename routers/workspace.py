@@ -199,3 +199,32 @@ def stream_media_file(
         media_type=media_type or "video/mp4",
         filename=resolved.name,
     )
+
+
+class OpenFolderRequest(BaseModel):
+    path: str = Field(default="", max_length=500)
+
+
+@router.get("/system/diagnostics")
+def get_system_diagnostics_endpoint(
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.workspace_service.get_system_diagnostics(current_user)
+
+
+@router.post("/system/cache/cleanup")
+def cleanup_user_cache_endpoint(
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("export:test")),
+) -> dict[str, Any]:
+    return ctx.workspace_service.cleanup_user_cache(current_user)
+
+
+@router.post("/workspace/open-folder")
+def open_local_folder_endpoint(
+    payload: OpenFolderRequest,
+    ctx: AppContext = Depends(get_ctx),
+    current_user: UserModel = Depends(require_permission("dashboard:view")),
+) -> dict[str, Any]:
+    return ctx.workspace_service.open_local_folder(payload.path, current_user)

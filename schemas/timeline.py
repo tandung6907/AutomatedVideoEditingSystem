@@ -140,6 +140,7 @@ class TimelineAudioTrack(BaseModel):
     fade_in_sec: float = Field(default=0.5, ge=0.0, le=5.0)
     fade_out_sec: float = Field(default=0.8, ge=0.0, le=5.0)
     loop: bool = True
+    ducking: bool = False
 
 
 class TimelineRenderRequest(BaseModel):
@@ -202,3 +203,11 @@ class TimelineCoverRequest(BaseModel):
     video_path: str = Field(min_length=1, max_length=500)
     time_sec: float = Field(default=0.0, ge=0.0)
     filename: str | None = Field(default=None, max_length=120)
+
+
+class TimelineAiSuggestRequest(BaseModel):
+    """Request structured, user-confirmable editing suggestions for a manual timeline."""
+
+    clips: list[TimelineClip] = Field(min_length=1, max_length=60)
+    prompt: str = Field(default="", max_length=600)
+    target_aspect_ratio: Literal["9:16", "16:9", "1:1", "4:5"] = "9:16"

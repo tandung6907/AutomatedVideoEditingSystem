@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +19,7 @@ from claude_integration.local_cli_bridge import (
     LocalClaudeCLIError,
 )
 from config.settings import Settings
+from core.ai_media_providers import get_media_providers_status
 from core.auto_repair import AutoRepairRunner
 from core.database import DatabaseManager
 from core.editing_planner import EditingPlanner
@@ -24,7 +27,12 @@ from core.export_manager import ExportManager, ExportManagerError
 from core.prompt_parser import parse_prompt_locally
 from core.quality_control import QualityControlEngine
 from core.quick_editor import SUPPORTED_OPERATIONS, QuickEditError, QuickVideoEditor
-from core.timeline_editor import TimelineEditor, TimelineEditorError, _safe_filename_stem
+from core.timeline_editor import (
+    TimelineEditor,
+    TimelineEditorError,
+    TimelineRenderCancelledError,
+    _safe_filename_stem,
+)
 from core.video_analyzer import VideoAnalyzer
 from core.video_editor import RenderOverrides, VideoEditor
 from core.video_generator import (
@@ -48,6 +56,7 @@ from schemas.editing import (
 )
 from schemas.quality import QualityInspectRequest
 from schemas.timeline import (
+    TimelineAiSuggestRequest,
     TimelineAutoCaptionsRequest,
     TimelineCoverRequest,
     TimelineProjectSaveRequest,
@@ -100,6 +109,9 @@ class StudioService:
         self.timeline_editor = timeline_editor or TimelineEditor(
             settings=settings, quick_editor=self.quick_editor
         )
+        self._timeline_jobs: dict[str, dict[str, Any]] = {}
+        self._timeline_cancel_events: dict[str, threading.Event] = {}
+        self._timeline_jobs_lock = threading.Lock()
 
     def find_cached_analysis(self, video_file: Path, current_user: UserModel) -> dict[str, Any] | None:
         analyses_dir = self.workspace_service.user_memory_dir(current_user) / "analyses"
@@ -595,6 +607,7 @@ class StudioService:
             "local_parser_ready": True,
             "active_engine": active_engine,
             "supported_operations": ["info", *SUPPORTED_OPERATIONS, "frames"],
+            "media_providers": get_media_providers_status(self.settings),
             "assets": self._list_local_assets(),
         }
 
@@ -779,6 +792,8 @@ class StudioService:
         prompt: str,
         target_aspect_ratio: str,
         profile_name: str,
+        visual_mode: str = "auto",
+        enable_voiceover: bool = True,
         preview: bool,
         dry_run: bool,
         current_user: UserModel,
@@ -826,10 +841,28 @@ class StudioService:
                 target_aspect_ratio=target_aspect_ratio,
                 profile_name=profile_name,
                 preview=preview,
-                storyboard_override=storyboard,
+                storyboard_override=None if (self.settings.gemini_api_key or "").strip() else storyboard,
+                visual_mode=visual_mode,
+                enable_voiceover=enable_voiceover,
             )
         except VideoGeneratorError as exc:
             raise ServiceError(500, str(exc)) from exc
+
+        storyboard = gen.get("storyboard") or storyboard
+        scenes = storyboard.get("scenes") or scenes
+        sources_used: list[str] = list(gen.get("visual_sources_used") or [])
+        voiceover_used = bool(gen.get("voiceover_used", False))
+        script_engine = str(gen.get("script_engine") or "local_storyboard")
+        source_labels = {
+            "pexels_stock": "Video Stock Pexels",
+            "pixabay_stock": "Video Stock Pixabay",
+            "huggingface_flux": "Ảnh AI FLUX (HF)",
+            "pollinations_ai": "Ảnh AI miễn phí (Pollinations)",
+            "gemini_veo": "Video AI (Veo)",
+            "motion_graphics": "Slide đồ họa offline",
+        }
+        readable_sources = ", ".join(dict.fromkeys(source_labels.get(s, s) for s in sources_used)) or "Slide đồ họa"
+        vo_note = " + giọng đọc AI" if voiceover_used else ""
 
         source_relative_path = f"input/user_{current_user.id}/{out_path.name}"
         plan_obj: EditingPlan = gen["plan"]
@@ -877,10 +910,15 @@ class StudioService:
         return {
             "status": "completed",
             "mode": "generate_video",
-            "planner_engine": "local_generator",
+            "planner_engine": script_engine,
+            "visual_mode": visual_mode,
+            "visual_sources_used": sources_used,
+            "voiceover_used": voiceover_used,
+            "script_engine": script_engine,
             "reply": (
                 f"Đã tự tạo video '{storyboard['title']}' ({len(scenes)} cảnh, "
-                f"{gen['duration_sec']}s, {gen['width']}×{gen['height']}) và nạp sẵn vào khung chỉnh sửa!"
+                f"{gen['duration_sec']}s, {gen['width']}×{gen['height']}, nguồn: {readable_sources}{vo_note}) "
+                "và nạp sẵn vào khung chỉnh sửa!"
             ),
             "assumptions": storyboard.get("assumptions", []),
             "steps_executed": executed_steps,
@@ -901,6 +939,8 @@ class StudioService:
         prompt: str,
         target_aspect_ratio: str = "9:16",
         profile_name: str = "sample_viral_tiktok",
+        visual_mode: str = "auto",
+        enable_voiceover: bool = True,
         preview: bool = False,
         auto_export: bool = False,
         dry_run: bool = False,
@@ -912,6 +952,8 @@ class StudioService:
                 prompt=prompt,
                 target_aspect_ratio=target_aspect_ratio,
                 profile_name=profile_name,
+                visual_mode=visual_mode,
+                enable_voiceover=enable_voiceover,
                 preview=preview,
                 dry_run=dry_run,
                 current_user=current_user,
@@ -1151,10 +1193,9 @@ class StudioService:
             "srt_path": str(last_srt) if last_srt else None,
         }
 
-    def render_manual_timeline(
+    def _prepare_timeline_render_inputs(
         self, payload: TimelineRenderRequest, current_user: UserModel
-    ) -> TimelineRenderResponse:
-        """Render a CapCut-style manual multi-track timeline scoped strictly to `current_user`."""
+    ) -> tuple[dict[str, Path], dict[str, Path], dict[str, Path], dict[str, Path], Path, str]:
         resolved_clips: dict[str, Path] = {}
         resolved_luts: dict[str, Path] = {}
         first_stem = "timeline_edit"
@@ -1187,19 +1228,17 @@ class StudioService:
         ext = f".{fmt}"
         stem = _safe_filename_stem(payload.output_name, f"{first_stem}__edited")
         out_path = self.export_manager.resolve_unique_filepath(user_out, f"{stem}{ext}")
+        return resolved_clips, resolved_luts, resolved_overlays, resolved_audio, out_path, stem
 
-        try:
-            rendered = self.timeline_editor.render_timeline(
-                payload,
-                resolved_clips,
-                resolved_audio,
-                out_path,
-                resolved_overlay_paths=resolved_overlays,
-                resolved_lut_paths=resolved_luts,
-            )
-        except TimelineEditorError as exc:
-            raise ServiceError(400, str(exc)) from exc
-
+    def _finalize_timeline_render_record(
+        self,
+        payload: TimelineRenderRequest,
+        rendered: dict[str, Any],
+        out_path: Path,
+        stem: str,
+        current_user: UserModel,
+    ) -> TimelineRenderResponse:
+        fmt = payload.output_format or "mp4"
         exported_path: str | None = None
         if payload.auto_export and current_user.role == "admin":
             try:
@@ -1255,6 +1294,346 @@ class StudioService:
             output_format=fmt,
             size_bytes=int(rendered["size_bytes"]),
         )
+
+    def render_manual_timeline(
+        self, payload: TimelineRenderRequest, current_user: UserModel
+    ) -> TimelineRenderResponse:
+        """Render a CapCut-style manual multi-track timeline scoped strictly to `current_user`."""
+        resolved_clips, resolved_luts, resolved_overlays, resolved_audio, out_path, stem = (
+            self._prepare_timeline_render_inputs(payload, current_user)
+        )
+        try:
+            rendered = self.timeline_editor.render_timeline(
+                payload,
+                resolved_clips,
+                resolved_audio,
+                out_path,
+                resolved_overlay_paths=resolved_overlays,
+                resolved_lut_paths=resolved_luts,
+            )
+        except TimelineEditorError as exc:
+            raise ServiceError(400, str(exc)) from exc
+
+        return self._finalize_timeline_render_record(payload, rendered, out_path, stem, current_user)
+
+    def start_manual_timeline_render_async(
+        self, payload: TimelineRenderRequest, current_user: UserModel
+    ) -> dict[str, Any]:
+        """Queue an async manual timeline render with real-time progress and cancellation support."""
+        resolved_clips, resolved_luts, resolved_overlays, resolved_audio, out_path, stem = (
+            self._prepare_timeline_render_inputs(payload, current_user)
+        )
+        render_id = f"tl_{uuid.uuid4().hex[:10]}"
+        cancel_event = threading.Event()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        job_state: dict[str, Any] = {
+            "render_id": render_id,
+            "user_id": current_user.id,
+            "status": "queued",
+            "progress_pct": 0.0,
+            "message": "Đang khởi tạo tác vụ render...",
+            "error": None,
+            "error_detail": None,
+            "result": None,
+            "output_path": str(out_path),
+            "created_at": now_iso,
+            "updated_at": now_iso,
+        }
+        with self._timeline_jobs_lock:
+            self._timeline_jobs[render_id] = job_state
+            self._timeline_cancel_events[render_id] = cancel_event
+            # Keep registry bounded to latest 100 jobs
+            if len(self._timeline_jobs) > 100:
+                oldest_key = next(iter(self._timeline_jobs))
+                if self._timeline_jobs[oldest_key]["status"] in ("completed", "failed", "cancelled"):
+                    self._timeline_jobs.pop(oldest_key, None)
+                    self._timeline_cancel_events.pop(oldest_key, None)
+
+        user_snapshot = UserModel(
+            id=current_user.id,
+            username=current_user.username,
+            email=current_user.email,
+            full_name=current_user.full_name,
+            role=current_user.role,
+            is_active=current_user.is_active,
+        )
+
+        def _update(status: str | None = None, pct: float | None = None, msg: str | None = None, **extra: Any) -> None:
+            with self._timeline_jobs_lock:
+                st = self._timeline_jobs.get(render_id)
+                if not st:
+                    return
+                if status is not None:
+                    st["status"] = status
+                if pct is not None:
+                    st["progress_pct"] = round(max(0.0, min(100.0, pct)), 1)
+                if msg is not None:
+                    st["message"] = msg
+                st.update(extra)
+                st["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+        def _worker() -> None:
+            _update(status="running", pct=3.0, msg="Bắt đầu xử lý timeline...")
+            try:
+                rendered = self.timeline_editor.render_timeline(
+                    payload,
+                    resolved_clips,
+                    resolved_audio,
+                    out_path,
+                    resolved_overlay_paths=resolved_overlays,
+                    resolved_lut_paths=resolved_luts,
+                    cancel_event=cancel_event,
+                    progress_cb=lambda p, m: _update(status="running", pct=p, msg=m),
+                )
+                if cancel_event.is_set():
+                    out_path.unlink(missing_ok=True)
+                    _update(status="cancelled", msg="Đã hủy render theo yêu cầu người dùng.")
+                    return
+                resp = self._finalize_timeline_render_record(
+                    payload, rendered, out_path, stem, user_snapshot
+                )
+                _update(
+                    status="completed",
+                    pct=100.0,
+                    msg="Hoàn tất xuất video!",
+                    result=resp.model_dump(mode="json"),
+                )
+            except TimelineRenderCancelledError as exc:
+                out_path.unlink(missing_ok=True)
+                _update(status="cancelled", msg=str(exc) or "Đã hủy render.")
+            except TimelineEditorError as exc:
+                out_path.unlink(missing_ok=True)
+                msg = str(exc)
+                _update(
+                    status="failed",
+                    msg=msg.split(":", 1)[0] if len(msg) > 160 else msg,
+                    error=msg[:240],
+                    error_detail=msg,
+                )
+            except Exception as exc:
+                out_path.unlink(missing_ok=True)
+                logger.exception("Async timeline render failed (%s)", render_id)
+                _update(
+                    status="failed",
+                    msg="Lỗi hệ thống khi render timeline.",
+                    error=str(exc)[:240],
+                    error_detail=str(exc),
+                )
+
+        threading.Thread(target=_worker, name=f"tl-render-{render_id}", daemon=True).start()
+        return {
+            "render_id": render_id,
+            "status": "queued",
+            "progress_pct": 0.0,
+            "message": job_state["message"],
+        }
+
+    def get_timeline_render_job(self, render_id: str, current_user: UserModel) -> dict[str, Any]:
+        with self._timeline_jobs_lock:
+            st = self._timeline_jobs.get(render_id)
+            if not st:
+                raise ServiceError(404, f"Không tìm thấy tác vụ render: {render_id}")
+            if st["user_id"] != current_user.id and current_user.role != "admin":
+                raise ServiceError(403, "Bạn không có quyền xem tác vụ render của người dùng khác.")
+            return dict(st)
+
+    def cancel_timeline_render_job(self, render_id: str, current_user: UserModel) -> dict[str, Any]:
+        with self._timeline_jobs_lock:
+            st = self._timeline_jobs.get(render_id)
+            if not st:
+                raise ServiceError(404, f"Không tìm thấy tác vụ render: {render_id}")
+            if st["user_id"] != current_user.id and current_user.role != "admin":
+                raise ServiceError(403, "Bạn không có quyền hủy tác vụ render của người dùng khác.")
+            if st["status"] in ("completed", "failed", "cancelled"):
+                return dict(st)
+            ev = self._timeline_cancel_events.get(render_id)
+            if ev is not None:
+                ev.set()
+            st["status"] = "cancelled"
+            st["message"] = "Đang hủy render..."
+            st["updated_at"] = datetime.now(timezone.utc).isoformat()
+            out_p = st.get("output_path")
+            if out_p:
+                try:
+                    Path(str(out_p)).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            return dict(st)
+
+    def suggest_timeline_edits(
+        self, payload: TimelineAiSuggestRequest, current_user: UserModel
+    ) -> dict[str, Any]:
+        """Convert user prompt & timeline clips into ticked, user-confirmable edit actions."""
+        prompt_raw = (payload.prompt or "").strip()
+        p_low = prompt_raw.lower()
+        total_dur = sum(
+            max(0.05, (c.end_sec - c.start_sec) / max(0.25, c.speed))
+            for c in payload.clips
+        )
+        assets = self._list_local_assets()
+        suggestions: list[dict[str, Any]] = []
+
+        # 1. Aspect ratio
+        ratio_target = None
+        if any(k in p_low for k in ("tiktok", "reels", "shorts", "9:16", "dọc")):
+            ratio_target = "9:16"
+        elif any(k in p_low for k in ("youtube", "16:9", "ngang")):
+            ratio_target = "16:9"
+        elif any(k in p_low for k in ("vuông", "1:1", "square")):
+            ratio_target = "1:1"
+        elif "4:5" in p_low:
+            ratio_target = "4:5"
+        if ratio_target and ratio_target != payload.target_aspect_ratio:
+            suggestions.append({
+                "id": "sug_ratio",
+                "action": "set_ratio",
+                "label": f"Đổi khung hình sang {ratio_target}",
+                "detail": f"Khớp nền tảng yêu cầu (hiện tại {payload.target_aspect_ratio}).",
+                "params": {"ratio": ratio_target},
+                "default_checked": True,
+            })
+
+        # 2. Trim end
+        trim_match = re.search(r"cắt\s*(?:bớt\s*)?(?:đoạn\s*)?cuối\s*(\d+(?:\.\d+)?)\s*(?:s|giây)?", p_low)
+        if trim_match:
+            sec = max(0.5, min(float(trim_match.group(1)), max(0.5, total_dur - 0.5)))
+            suggestions.append({
+                "id": "sug_trim_end",
+                "action": "trim_end",
+                "label": f"Cắt bớt {sec:g}s cuối clip cuối cùng",
+                "detail": "Loại bỏ phần thừa cuối video trên timeline.",
+                "params": {"seconds": round(sec, 2)},
+                "default_checked": True,
+            })
+
+        # 3. Remove silence / fast pace
+        if any(k in p_low for k in ("im lặng", "khoảng lặng", "nhịp nhanh", "silence", "gọn")):
+            suggestions.append({
+                "id": "sug_silence",
+                "action": "remove_silence",
+                "label": "Gợi ý cắt gọn khoảng lặng / tăng nhịp",
+                "detail": "Đặt tốc độ 1.1x để video gọn hơn (có thể Undo 1 bước).",
+                "params": {"speed": 1.1},
+                "default_checked": True,
+            })
+
+        # 4. Speed
+        speed_match = re.search(r"(\d+(?:\.\d+)?)\s*x\b", p_low)
+        if speed_match:
+            spd = max(0.25, min(4.0, float(speed_match.group(1))))
+            suggestions.append({
+                "id": "sug_speed",
+                "action": "set_speed",
+                "label": f"Đặt tốc độ phát {spd:g}x cho toàn bộ clip",
+                "detail": "Thay đổi trực tiếp thông số speed trên timeline.",
+                "params": {"speed": spd},
+                "default_checked": True,
+            })
+        elif any(k in p_low for k in ("chậm", "slow", "slowmo")):
+            suggestions.append({
+                "id": "sug_speed_slow",
+                "action": "set_speed",
+                "label": "Làm chậm video (0.75x)",
+                "detail": "Hiệu ứng slow-motion nhẹ nhàng cho các clip.",
+                "params": {"speed": 0.75},
+                "default_checked": True,
+            })
+
+        # 5. Filter preset
+        filter_target = None
+        if any(k in p_low for k in ("ấm", "warm", "nắng")):
+            filter_target = ("warm", "Tone ấm (Warm)")
+        elif any(k in p_low for k in ("lạnh", "cool", "xanh")):
+            filter_target = ("cool", "Tone lạnh (Cool)")
+        elif any(k in p_low for k in ("rực", "vivid", "tươi")):
+            filter_target = ("vivid", "Màu tươi rực (Vivid)")
+        elif any(k in p_low for k in ("điện ảnh", "cinematic", "phim")):
+            filter_target = ("cinematic", "Điện ảnh (Cinematic)")
+        elif any(k in p_low for k in ("đen trắng", "bw", "black and white")):
+            filter_target = ("bw", "Đen trắng (B&W)")
+        elif any(k in p_low for k in ("cổ điển", "vintage", "retro")):
+            filter_target = ("vintage", "Cổ điển (Vintage)")
+        if filter_target:
+            suggestions.append({
+                "id": "sug_filter",
+                "action": "set_filter",
+                "label": f"Áp bộ lọc màu {filter_target[1]}",
+                "detail": "Áp dụng màu sắc đồng nhất cho mọi clip trên timeline.",
+                "params": {"filter_preset": filter_target[0]},
+                "default_checked": True,
+            })
+
+        # 6. Auto captions
+        if any(k in p_low for k in ("phụ đề", "sub", "caption", "chữ chạy", "lời thoại")):
+            suggestions.append({
+                "id": "sug_captions",
+                "action": "auto_captions",
+                "label": "Tạo phụ đề AI tự động lên timeline",
+                "detail": "Chép lời bằng Whisper và thêm vào lớp Chữ/Phụ đề.",
+                "params": {"language": "vi"},
+                "default_checked": True,
+            })
+
+        # 7. Background music
+        if any(k in p_low for k in ("nhạc", "bgm", "music", "nền", "âm thanh")):
+            bgm_name = assets["bgm"][0] if assets["bgm"] else ""
+            if bgm_name:
+                suggestions.append({
+                    "id": "sug_bgm",
+                    "action": "add_bgm",
+                    "label": f"Thêm nhạc nền '{bgm_name}' (tự hạ âm khi có giọng)",
+                    "detail": "Chèn vào track Âm thanh ở mức 25% và bật Ducking.",
+                    "params": {
+                        "source_path": f"assets/bgm/{bgm_name}",
+                        "volume": 0.25,
+                        "ducking": True,
+                    },
+                    "default_checked": True,
+                })
+            else:
+                suggestions.append({
+                    "id": "sug_bgm_missing",
+                    "action": "add_bgm",
+                    "label": "Chưa có file nhạc nền trong assets/bgm/",
+                    "detail": "Hãy chép file .mp3 vào thư mục assets/bgm/ hoặc bấm '+ Nhạc'.",
+                    "params": {"source_path": ""},
+                    "default_checked": False,
+                })
+
+        # Always offer smart defaults if prompt was broad/empty
+        if not suggestions:
+            suggestions = [
+                {
+                    "id": "sug_default_ratio",
+                    "action": "set_ratio",
+                    "label": "Tối ưu khung dọc 9:16 (TikTok / Reels / Shorts)",
+                    "detail": "Chuyển tỷ lệ khung hình sang dạng video ngắn.",
+                    "params": {"ratio": "9:16"},
+                    "default_checked": payload.target_aspect_ratio != "9:16",
+                },
+                {
+                    "id": "sug_default_filter",
+                    "action": "set_filter",
+                    "label": "Chỉnh màu Điện ảnh (Cinematic) nhẹ",
+                    "detail": "Tăng tương phản vừa phải giúp khung hình nổi bật.",
+                    "params": {"filter_preset": "cinematic"},
+                    "default_checked": True,
+                },
+                {
+                    "id": "sug_default_captions",
+                    "action": "auto_captions",
+                    "label": "Tạo phụ đề AI tự động (Tiếng Việt)",
+                    "detail": "Thêm phụ đề dễ đọc để tăng tỷ lệ giữ chân người xem.",
+                    "params": {"language": "vi"},
+                    "default_checked": False,
+                },
+            ]
+
+        return {
+            "prompt": prompt_raw,
+            "summary": f"AI đã đề xuất {len(suggestions)} thao tác áp trực tiếp lên timeline ({len(payload.clips)} clip, ~{total_dur:.1f}s).",
+            "suggestions": suggestions,
+        }
 
     def get_timeline_filmstrip(
         self, video_path: str, current_user: UserModel, *, frames: int = 10

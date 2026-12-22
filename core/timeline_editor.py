@@ -14,13 +14,21 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from config.settings import Settings, get_settings
 from core.media_tools import resolve_ffmpeg_bin
-from core.quick_editor import QuickEditError, QuickVideoEditor, esc_filter_path, find_default_unicode_font
+from core.quick_editor import (
+    QuickEditError,
+    QuickVideoEditor,
+    esc_filter_path,
+    find_default_unicode_font,
+)
 from schemas.timeline import (
     TimelineAudioTrack,
     TimelineClip,
@@ -73,8 +81,37 @@ class TimelineEditorError(RuntimeError):
     """Raised when manual timeline rendering or media utility execution fails."""
 
 
+class TimelineRenderCancelledError(TimelineEditorError):
+    """Raised when a user cancels an in-progress manual timeline render."""
+
+
+def validate_render_preflight(
+    resolved_clips: dict[str, Path],
+    output_path: Path,
+    *,
+    min_free_mb: int = 150,
+) -> None:
+    """Validate source clip existence and minimum free disk space before rendering."""
+    for clip_id, clip_path in resolved_clips.items():
+        if clip_path is None or not clip_path.is_file():
+            raise TimelineEditorError(f"Không tìm thấy video nguồn cho clip '{clip_id}'.")
+
+    check_dir = output_path.parent
+    while not check_dir.exists() and check_dir != check_dir.parent:
+        check_dir = check_dir.parent
+    try:
+        usage = shutil.disk_usage(check_dir)
+        free_mb = usage.free / (1024 * 1024)
+        if free_mb < min_free_mb:
+            raise TimelineEditorError(
+                f"Ổ đĩa không đủ dung lượng trống ({free_mb:.0f} MB < {min_free_mb} MB)."
+            )
+    except OSError:
+        pass
+
+
 def _even(value: float) -> int:
-    iv = max(2, int(round(value)))
+    iv = max(2, round(value))
     return iv if iv % 2 == 0 else iv + 1
 
 
@@ -140,20 +177,57 @@ class TimelineEditor:
         self.settings = settings or get_settings()
         self.quick_editor = quick_editor or QuickVideoEditor(settings=self.settings)
 
-    def _run_ffmpeg(self, args: list[str], *, timeout: int = 360) -> None:
+    def _run_ffmpeg(
+        self,
+        args: list[str],
+        *,
+        timeout: int = 360,
+        cancel_event: threading.Event | None = None,
+    ) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise TimelineRenderCancelledError("Đã hủy render theo yêu cầu người dùng.")
         ffmpeg = resolve_ffmpeg_bin(self.settings)
         cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", *args]
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             cmd,
-            check=False,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
         )
+        deadline = time.monotonic() + max(10, int(timeout))
+        try:
+            while proc.poll() is None:
+                if cancel_event is not None and cancel_event.is_set():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=2)
+                    raise TimelineRenderCancelledError("Đã hủy render theo yêu cầu người dùng.")
+                if time.monotonic() > deadline:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=2)
+                    raise TimelineEditorError(f"FFmpeg quá thời gian chờ ({timeout}s).")
+                time.sleep(0.15)
+            _stdout, stderr = proc.communicate(timeout=5)
+        except TimelineEditorError:
+            raise
+        except Exception as exc:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            raise TimelineEditorError(f"Lỗi thực thi FFmpeg: {exc}") from exc
+
         if proc.returncode != 0:
-            err_tail = (proc.stderr or proc.stdout or "").strip()[-900:]
+            err_tail = ((stderr or "") + " " + (_stdout or "")).strip()[-900:]
             raise TimelineEditorError(f"Lỗi FFmpeg khi render timeline: {err_tail or 'unknown error'}")
 
     def _probe_info(self, path: Path) -> dict[str, Any]:
@@ -225,7 +299,7 @@ class TimelineEditor:
             parts.append("vignette=PI/4")
 
         if clip.film_grain > 0.5:
-            parts.append(f"noise=alls={min(30, int(round(clip.film_grain)))}:allf=t")
+            parts.append(f"noise=alls={min(30, round(clip.film_grain))}:allf=t")
 
         return parts
 
@@ -271,6 +345,8 @@ class TimelineEditor:
         fps: int,
         has_audio: bool,
         lut_file: Path | None = None,
+        timeout: int = 360,
+        cancel_event: threading.Event | None = None,
     ) -> float:
         raw_dur = max(0.05, float(clip.end_sec) - float(clip.start_sec))
         out_dur = max(0.05, raw_dur / max(0.25, float(clip.speed)))
@@ -295,7 +371,7 @@ class TimelineEditor:
                     "-i", str(source_path),
                     "-frames:v", "1",
                     str(frame_png),
-                ])
+                ], timeout=timeout, cancel_event=cancel_event)
                 self._run_ffmpeg([
                     "-loop", "1",
                     "-t", f"{out_dur:.3f}",
@@ -316,7 +392,7 @@ class TimelineEditor:
                     "-ar", "44100",
                     "-ac", "2",
                     str(out_path),
-                ])
+                ], timeout=timeout, cancel_event=cancel_event)
             finally:
                 frame_png.unlink(missing_ok=True)
             probed = self._probe_info(out_path)
@@ -439,7 +515,7 @@ class TimelineEditor:
             "-ac", "2",
             str(out_path),
         ])
-        self._run_ffmpeg(args)
+        self._run_ffmpeg(args, timeout=timeout, cancel_event=cancel_event)
         probed = self._probe_info(out_path)
         return float(probed.get("duration_sec") or out_dur)
 
@@ -454,6 +530,8 @@ class TimelineEditor:
         width: int,
         height: int,
         out_path: Path,
+        timeout: int = 360,
+        cancel_event: threading.Event | None = None,
     ) -> float:
         half_w = _even(width / 2)
         half_h = _even(height / 2)
@@ -488,7 +566,7 @@ class TimelineEditor:
             "-ar", "44100",
             "-ac", "2",
             str(out_path),
-        ])
+        ], timeout=timeout, cancel_event=cancel_event)
         probed = self._probe_info(out_path)
         return float(probed.get("duration_sec") or target_dur)
 
@@ -502,6 +580,8 @@ class TimelineEditor:
         split_screen: str = "none",
         width: int = 1080,
         height: int = 1920,
+        timeout: int = 360,
+        cancel_event: threading.Event | None = None,
     ) -> tuple[Path, float]:
         if split_screen in ("horizontal", "vertical") and len(segment_paths) >= 2:
             split_path = work_dir / "split_first_two.mp4"
@@ -514,6 +594,8 @@ class TimelineEditor:
                 width=width,
                 height=height,
                 out_path=split_path,
+                timeout=timeout,
+                cancel_event=cancel_event,
             )
             segment_paths = [split_path, *segment_paths[2:]]
             segment_durs = [split_dur, *segment_durs[2:]]
@@ -541,8 +623,9 @@ class TimelineEditor:
                 "-i", str(list_file),
                 "-c", "copy",
                 str(joined_path),
-            ])
-            return joined_path, sum(segment_durs)
+            ], timeout=timeout, cancel_event=cancel_event)
+            probed = self._probe_info(joined_path)
+            return joined_path, float(probed.get("duration_sec") or sum(segment_durs))
 
         inputs: list[str] = []
         for seg_p in segment_paths:
@@ -592,7 +675,7 @@ class TimelineEditor:
             "-ar", "44100",
             "-ac", "2",
             str(joined_path),
-        ])
+        ], timeout=timeout, cancel_event=cancel_event)
         probed = self._probe_info(joined_path)
         return joined_path, float(probed.get("duration_sec") or cur_dur)
 
@@ -602,12 +685,15 @@ class TimelineEditor:
         *,
         work_dir: Path,
         font_scale: float,
+        total_dur: float | None = None,
     ) -> list[str]:
         if not overlays:
             return []
         filters: list[str] = []
 
         for idx, ov in enumerate(overlays):
+            if total_dur is not None and float(ov.start_sec) >= total_dur:
+                continue
             text_val = (ov.text or "").replace("\r\n", "\n").strip()
             if not text_val:
                 continue
@@ -681,14 +767,20 @@ class TimelineEditor:
         quality: str,
         codec: str,
         output_format: str,
+        timeout: int = 360,
+        cancel_event: threading.Event | None = None,
     ) -> None:
         font_scale = max(0.35, min(width, height) / 1080.0)
-        drawtext_filters = self._build_drawtext_filters(text_overlays, work_dir=work_dir, font_scale=font_scale)
+        drawtext_filters = self._build_drawtext_filters(
+            text_overlays, work_dir=work_dir, font_scale=font_scale, total_dur=total_dur
+        )
         crf = "23" if preview else _QUALITY_CRF.get(quality, "18")
         preset = "ultrafast" if preview else ("veryfast" if quality == "low" else "medium")
 
         valid_audio: list[TimelineAudioTrack] = []
         for tr in audio_tracks:
+            if float(tr.start_sec) >= total_dur:
+                continue
             p = resolved_audio_paths.get(tr.id)
             if p is None or not p.is_file() or tr.volume <= 1e-3:
                 continue
@@ -700,7 +792,8 @@ class TimelineEditor:
 
         valid_pip = [
             ov for ov in pip_overlays
-            if ov.kind == "blur" or (ov.id in resolved_overlay_paths and resolved_overlay_paths[ov.id].is_file())
+            if float(ov.start_sec) < total_dur
+            and (ov.kind == "blur" or (ov.id in resolved_overlay_paths and resolved_overlay_paths[ov.id].is_file()))
         ]
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -728,8 +821,8 @@ class TimelineEditor:
                 if ov.kind == "blur":
                     bw = max(12, _even(width * ov.width_pct / 100.0))
                     bh = max(12, _even(height * ov.height_pct / 100.0))
-                    bx = max(0, min(width - bw, int(round(width * ov.x_pct / 100.0 - bw / 2.0))))
-                    by = max(0, min(height - bh, int(round(height * ov.y_pct / 100.0 - bh / 2.0))))
+                    bx = max(0, min(width - bw, round(width * ov.x_pct / 100.0 - bw / 2.0)))
+                    by = max(0, min(height - bh, round(height * ov.y_pct / 100.0 - bh / 2.0)))
                     rad = max(4, min(40, int(ov.blur_strength)))
                     filter_parts.append(f"[{cur_v}]split[bbase{i}][breg{i}]")
                     filter_parts.append(f"[breg{i}]crop={bw}:{bh}:{bx}:{by},boxblur={rad}:2[bblur{i}]")
@@ -765,7 +858,21 @@ class TimelineEditor:
             v_map = f"[{cur_v}]" if cur_v != "0:v" else "0:v:0"
 
             if valid_audio:
-                mix_labels = ["[0:a]"]
+                duck_count = sum(1 for tr in valid_audio if tr.ducking)
+                if duck_count > 0:
+                    split_labels = [f"main_mix"] + [f"sc_ref{k}" for k in range(duck_count)]
+                    filter_parts.append(
+                        "[0:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                        f"asplit={duck_count + 1}" + "".join(f"[{lbl}]" for lbl in split_labels)
+                    )
+                    mix_labels = ["[main_mix]"]
+                else:
+                    filter_parts.append(
+                        "[0:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[main_mix]"
+                    )
+                    mix_labels = ["[main_mix]"]
+
+                sc_idx = 0
                 for i, track in enumerate(valid_audio, start=1):
                     audio_path = resolved_audio_paths[track.id]
                     if track.loop:
@@ -775,9 +882,9 @@ class TimelineEditor:
                     next_input_idx += 1
 
                     clip_dur = (
-                        min(float(track.duration_sec), max(0.2, total_dur - track.start_sec))
+                        min(float(track.duration_sec), max(0.05, total_dur - track.start_sec))
                         if track.duration_sec is not None
-                        else max(0.2, total_dur - track.start_sec)
+                        else max(0.05, total_dur - track.start_sec)
                     )
                     af_chain = [
                         f"atrim=start={track.trim_start_sec:.3f}:duration={clip_dur:.3f}",
@@ -794,11 +901,20 @@ class TimelineEditor:
                         fs = max(0.0, clip_dur - fo)
                         af_chain.append(f"afade=t=out:st={fs:.3f}:d={fo:.3f}")
                     if track.start_sec > 0.01:
-                        delay_ms = int(round(track.start_sec * 1000))
+                        delay_ms = round(track.start_sec * 1000)
                         af_chain.append(f"adelay={delay_ms}|{delay_ms}")
 
+                    raw_lbl = f"bgmraw{i}"
                     lbl = f"bgm{i}"
-                    filter_parts.append(f"[{in_idx}:a]{','.join(af_chain)}[{lbl}]")
+                    if track.ducking:
+                        ref_lbl = f"sc_ref{sc_idx}"
+                        sc_idx += 1
+                        filter_parts.append(f"[{in_idx}:a]{','.join(af_chain)}[{raw_lbl}]")
+                        filter_parts.append(
+                            f"[{raw_lbl}][{ref_lbl}]sidechaincompress=threshold=0.04:ratio=6:attack=25:release=350[{lbl}]"
+                        )
+                    else:
+                        filter_parts.append(f"[{in_idx}:a]{','.join(af_chain)}[{lbl}]")
                     mix_labels.append(f"[{lbl}]")
 
                 filter_parts.append(
@@ -828,7 +944,9 @@ class TimelineEditor:
                 str(tmp_mp4),
             ]
             try:
-                self._run_ffmpeg(encode_cmd)
+                self._run_ffmpeg(encode_cmd, timeout=timeout, cancel_event=cancel_event)
+            except TimelineRenderCancelledError:
+                raise
             except TimelineEditorError:
                 if codec != "h265":
                     raise
@@ -847,7 +965,7 @@ class TimelineEditor:
                     "-t", f"{max(0.2, total_dur):.3f}",
                     str(tmp_mp4),
                 ]
-                self._run_ffmpeg(fallback_cmd)
+                self._run_ffmpeg(fallback_cmd, timeout=timeout, cancel_event=cancel_event)
 
             if output_format == "mp4":
                 os.replace(tmp_mp4, output_path)
@@ -857,21 +975,21 @@ class TimelineEditor:
                     "-i", str(tmp_mp4),
                     "-vf", f"fps=12,scale={gif_w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
                     str(tmp_final),
-                ])
+                ], timeout=timeout, cancel_event=cancel_event)
                 os.replace(tmp_final, output_path)
             elif output_format == "mp3":
                 self._run_ffmpeg([
                     "-i", str(tmp_mp4),
                     "-vn", "-c:a", "libmp3lame", "-b:a", "192k",
                     str(tmp_final),
-                ])
+                ], timeout=timeout, cancel_event=cancel_event)
                 os.replace(tmp_final, output_path)
             elif output_format == "wav":
                 self._run_ffmpeg([
                     "-i", str(tmp_mp4),
                     "-vn", "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
                     str(tmp_final),
-                ])
+                ], timeout=timeout, cancel_event=cancel_event)
                 os.replace(tmp_final, output_path)
         finally:
             if output_format == "mp4":
@@ -887,8 +1005,25 @@ class TimelineEditor:
         *,
         resolved_overlay_paths: dict[str, Path] | None = None,
         resolved_lut_paths: dict[str, Path] | None = None,
+        cancel_event: threading.Event | None = None,
+        progress_cb: Callable[[float, str], None] | None = None,
     ) -> dict[str, Any]:
         """Render the complete manual multi-track timeline to `output_path`."""
+        def _emit(pct: float, msg: str) -> None:
+            if progress_cb is not None:
+                try:
+                    progress_cb(max(0.0, min(100.0, round(pct, 1))), msg)
+                except Exception:
+                    pass
+
+        validate_render_preflight(resolved_clip_paths, output_path, min_free_mb=150)
+        expected_total = sum(
+            max(0.05, (c.end_sec - c.start_sec) / max(0.25, c.speed))
+            for c in request.clips
+        )
+        dyn_timeout = max(360, int(expected_total * 12 + 180))
+        _emit(5.0, "Đang kiểm tra tài nguyên & chuẩn bị render...")
+
         width, height = compute_target_resolution(
             request.target_aspect_ratio,
             request.resolution,
@@ -902,8 +1037,11 @@ class TimelineEditor:
             source_audio_cache: dict[Path, bool] = {}
             segment_paths: list[Path] = []
             segment_durs: list[float] = []
+            total_clips = max(1, len(request.clips))
 
             for idx, clip in enumerate(request.clips):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise TimelineRenderCancelledError("Đã hủy render theo yêu cầu người dùng.")
                 src = resolved_clip_paths.get(clip.id)
                 if src is None or not src.is_file():
                     raise TimelineEditorError(f"Không tìm thấy video nguồn cho clip '{clip.id}'.")
@@ -911,6 +1049,7 @@ class TimelineEditor:
                     info = self._probe_info(src)
                     source_audio_cache[src] = bool(info.get("has_audio", False))
 
+                _emit(15.0 + (idx / total_clips) * 50.0, f"Đang xử lý clip {idx + 1}/{total_clips}...")
                 seg_out = work_dir / f"seg_{idx:03d}.mp4"
                 seg_dur = self._normalize_clip(
                     clip,
@@ -922,10 +1061,13 @@ class TimelineEditor:
                     fps=request.fps,
                     has_audio=source_audio_cache[src],
                     lut_file=lut_map.get(clip.id),
+                    timeout=dyn_timeout,
+                    cancel_event=cancel_event,
                 )
                 segment_paths.append(seg_out)
                 segment_durs.append(seg_dur)
 
+            _emit(75.0, "Đang nối các đoạn video & hiệu ứng chuyển cảnh...")
             joined_path, total_dur = self._join_clips(
                 segment_paths,
                 segment_durs,
@@ -934,7 +1076,10 @@ class TimelineEditor:
                 split_screen=request.split_screen,
                 width=width,
                 height=height,
+                timeout=dyn_timeout,
+                cancel_event=cancel_event,
             )
+            _emit(85.0, "Đang ghép chữ, lớp phủ, âm thanh & xuất file...")
             self._finalize_timeline(
                 joined_path,
                 total_dur,
@@ -951,7 +1096,10 @@ class TimelineEditor:
                 quality=request.quality,
                 codec=request.codec,
                 output_format=request.output_format,
+                timeout=dyn_timeout,
+                cancel_event=cancel_event,
             )
+            _emit(95.0, "Đang hoàn tất thông số file đầu ra...")
 
         size_bytes = output_path.stat().st_size if output_path.is_file() else 0
         out_w, out_h, out_dur = width, height, total_dur
@@ -983,6 +1131,8 @@ class TimelineEditor:
             "output_format": request.output_format,
             "size_bytes": size_bytes,
         }
+
+        # Note: emit(100.0) handled by caller after DB logging / completion
 
     def generate_filmstrip(
         self,
@@ -1093,8 +1243,7 @@ class TimelineEditor:
                     stride = max(1, (en - st) // 200)
                     for pos in range(st, en, stride):
                         val = abs(samples[pos])
-                        if val > peak:
-                            peak = val
+                        peak = max(peak, val)
                     peaks_raw.append(float(peak))
                 max_peak = max(peaks_raw) or 1.0
                 peaks = [round(p / max_peak, 3) for p in peaks_raw]
@@ -1146,6 +1295,8 @@ class TimelineEditor:
 __all__ = [
     "TimelineEditor",
     "TimelineEditorError",
+    "TimelineRenderCancelledError",
     "_safe_filename_stem",
     "compute_target_resolution",
+    "validate_render_preflight",
 ]

@@ -76,6 +76,7 @@ def _build_isolated_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     class IsolatedSettings(Settings):
         model_config = SettingsConfigDict(env_file=None, extra="ignore", populate_by_name=True)
         anthropic_api_key: str = ""
+        ai_media_network_enabled: bool = False
         use_gpu: str = "false"
         require_email_verification: bool = False
         email_check_mx: bool = False
@@ -436,6 +437,8 @@ def test_ai_prompt_autorender_fallback_save_local_and_delete(
             "btn-pick-user-folder",
             "btn-browse-server-export-dir",
             "job-progress-bar",
+            "ai-visual-mode",
+            "chk-ai-voiceover",
         ):
             assert required_id in html
         for required_fn in (
@@ -450,3 +453,115 @@ def test_ai_prompt_autorender_fallback_save_local_and_delete(
             assert required_fn in js
     finally:
         app.state.db.dispose()
+
+
+def test_hybrid_free_ai_video_generator_modes_and_fallbacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PIL import Image
+
+    import core.video_generator as vg_module
+    from core.quick_editor import QuickVideoEditor
+    from core.video_generator import PromptVideoGenerator, _extract_topic_title
+
+    # Title extractor cleanly removes Vietnamese command verbs while keeping accents
+    title = _extract_topic_title("Tạo video giới thiệu quán cà phê hiện đại, tông màu ấm, 12 giây, 9:16")
+    assert title == "Quán cà phê hiện đại"
+
+    # Storyboard includes English visual prompts, stock queries, and narration
+    sb = build_storyboard_from_prompt(
+        "Tạo video giới thiệu quán cà phê hiện đại, tông màu ấm, 8 giây, 9:16",
+        target_aspect_ratio="9:16",
+    )
+    assert len(sb["scenes"]) >= 3
+    for sc in sb["scenes"]:
+        assert sc.get("visual_prompt") and "coffee" in sc["visual_prompt"].lower()
+        assert sc.get("stock_query") and "coffee" in sc["stock_query"].lower()
+        assert sc.get("narration")
+
+    # 1. Offline auto mode falls back cleanly to motion_graphics
+    offline_settings = Settings(ai_media_network_enabled=False, _env_file=None)
+    gen_off = PromptVideoGenerator(settings=offline_settings)
+    out_off = tmp_path / "offline_auto.mp4"
+    res_off = gen_off.generate(
+        "Tạo video giới thiệu quán cà phê hiện đại, 4 giây, 9:16",
+        out_off,
+        target_aspect_ratio="9:16",
+        preview=True,
+        visual_mode="auto",
+        enable_voiceover=True,
+    )
+    assert out_off.is_file()
+    assert res_off["visual_sources_used"]
+    assert all(s == "motion_graphics" for s in res_off["visual_sources_used"])
+    assert res_off["voiceover_used"] is False
+
+    # 2. ai_image mode with mocked Pollinations free image + mocked Edge-TTS voiceover
+    online_settings = Settings(ai_media_network_enabled=True, _env_file=None)
+
+    def _fake_pollinations(_prompt: str, w: int, h: int, _seed: int, out_png: Path, _settings: Settings) -> str:
+        img = Image.new("RGB", (max(320, w), max(320, h)), color=(140, 82, 48))
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out_png, format="PNG")
+        return "pollinations_ai"
+
+    def _fake_tts(_text: str, out_mp3: Path, _settings: Settings, **_kw) -> bool:
+        ffmpeg = resolve_ffmpeg_bin()
+        proc = subprocess.run(
+            [
+                ffmpeg, "-y", "-f", "lavfi",
+                "-i", "sine=frequency=440:sample_rate=44100:duration=2.0",
+                "-c:a", "libmp3lame",
+                str(out_mp3),
+            ],
+            check=False,
+            capture_output=True,
+            timeout=30,
+        )
+        return proc.returncode == 0 and out_mp3.is_file()
+
+    monkeypatch.setattr(vg_module, "fetch_hf_flux_image", lambda *_a, **_kw: None)
+    monkeypatch.setattr(vg_module, "fetch_pollinations_image", _fake_pollinations)
+    monkeypatch.setattr(vg_module, "synthesize_edge_tts", _fake_tts)
+
+    gen_ai = PromptVideoGenerator(settings=online_settings)
+    out_ai = tmp_path / "ai_image_tts.mp4"
+    res_ai = gen_ai.generate(
+        "Tạo video giới thiệu quán cà phê hiện đại, 4 giây, 9:16",
+        out_ai,
+        target_aspect_ratio="9:16",
+        preview=True,
+        visual_mode="ai_image",
+        enable_voiceover=True,
+    )
+    assert out_ai.is_file()
+    assert "pollinations_ai" in res_ai["visual_sources_used"]
+    assert res_ai["voiceover_used"] is True
+    qe = QuickVideoEditor()
+    info_ai = qe.info(out_ai)
+    assert info_ai["video"]["width"] == 540
+    assert info_ai["video"]["height"] == 960
+    assert info_ai["has_audio"] is True
+
+    # 3. stock_video mode with mocked Pexels clip
+    mini_stock = tmp_path / "stock_clip.mp4"
+    _make_demo_mp4(mini_stock, duration=2.0)
+
+    def _fake_pexels(_q: str, _orient: str, out_mp4: Path, _settings: Settings, **_kw) -> str:
+        out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        out_mp4.write_bytes(mini_stock.read_bytes())
+        return "pexels_stock"
+
+    monkeypatch.setattr(vg_module, "fetch_pexels_video", _fake_pexels)
+    out_stock = tmp_path / "stock_mode.mp4"
+    res_stock = gen_ai.generate(
+        "Tạo video giới thiệu quán cà phê hiện đại, 4 giây, 9:16",
+        out_stock,
+        target_aspect_ratio="9:16",
+        preview=True,
+        visual_mode="stock_video",
+        enable_voiceover=False,
+    )
+    assert out_stock.is_file()
+    assert "pexels_stock" in res_stock["visual_sources_used"]
+    assert res_stock["voiceover_used"] is False

@@ -481,3 +481,53 @@ def test_models_package_and_rolling_five_videos(tmp_path: Path, monkeypatch) -> 
         ]
     finally:
         app.state.db.dispose()
+
+
+def test_windows_proactor_disconnect_filter(monkeypatch) -> None:
+    import api.server as server_module
+
+    monkeypatch.setattr(server_module.sys, "platform", "win32")
+
+    captured: list[dict] = []
+
+    class FakeLoop:
+        def __init__(self) -> None:
+            self.handler = lambda _loop, ctx: captured.append(ctx)
+
+        def get_exception_handler(self):
+            return self.handler
+
+        def set_exception_handler(self, handler) -> None:
+            self.handler = handler
+
+        def default_exception_handler(self, ctx: dict) -> None:
+            captured.append(ctx)
+
+    loop = FakeLoop()
+    server_module._install_windows_proactor_disconnect_filter(loop)  # type: ignore[arg-type]
+
+    # Benign WinError 10054 from _ProactorBasePipeTransport._call_connection_lost is suppressed
+    benign_exc = ConnectionResetError(10054, "An existing connection was forcibly closed")
+    benign_exc.winerror = 10054  # type: ignore[attr-defined]
+    loop.handler(
+        loop,
+        {
+            "message": "Exception in callback _ProactorBasePipeTransport._call_connection_lost()",
+            "exception": benign_exc,
+        },
+    )
+    assert captured == []
+
+    # Real runtime errors and non-10054 errors are still forwarded
+    real_ctx = {"message": "Unhandled error", "exception": RuntimeError("boom")}
+    loop.handler(loop, real_ctx)
+    assert captured == [real_ctx]
+
+    other_reset = ConnectionResetError(10053, "Other reset")
+    other_reset.winerror = 10053  # type: ignore[attr-defined]
+    other_ctx = {
+        "message": "Exception in callback _ProactorBasePipeTransport._call_connection_lost()",
+        "exception": other_reset,
+    }
+    loop.handler(loop, other_ctx)
+    assert captured == [real_ctx, other_ctx]

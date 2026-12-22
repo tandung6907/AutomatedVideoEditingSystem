@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
+import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -701,3 +704,168 @@ class WorkspaceService:
             "filename": saved_file.name,
             "size_bytes": size_bytes,
         }
+
+    def get_system_diagnostics(self, current_user: UserModel) -> dict[str, Any]:
+        """Return runtime diagnostics for FFmpeg, GPU encoder, Whisper, Claude CLI, disk, and cache."""
+        media_status = get_media_tools_status(self.settings)
+        ffmpeg_bin = str(media_status.get("ffmpeg_bin") or self.settings.ffmpeg_bin or "ffmpeg")
+        gpu_info: dict[str, Any] = {
+            "codec": "libx264",
+            "backend": "cpu_libx264",
+            "is_gpu": False,
+        }
+        if media_status.get("ffmpeg_available"):
+            try:
+                from core.hardware_accel import detect_video_encoder
+
+                enc = detect_video_encoder(
+                    ffmpeg_bin,
+                    self.settings.use_gpu,
+                    preview=False,
+                    probe_hardware=True,
+                )
+                gpu_info = {
+                    "codec": enc.codec,
+                    "backend": enc.backend,
+                    "is_gpu": bool(enc.is_gpu),
+                    "warning": enc.warning,
+                }
+            except Exception as exc:
+                gpu_info["warning"] = str(exc)
+
+        faster_whisper_installed = importlib.util.find_spec("faster_whisper") is not None
+        cli_status: dict[str, Any] = {"ready": False, "installed": False}
+        try:
+            from claude_integration.local_cli_bridge import LocalClaudeCLIBridge
+
+            cli_status = LocalClaudeCLIBridge(settings=self.settings).get_status()
+        except Exception:
+            pass
+
+        disk_target = self.user_output_dir(current_user)
+        while not disk_target.exists() and disk_target != disk_target.parent:
+            disk_target = disk_target.parent
+        free_gb = 0.0
+        total_gb = 0.0
+        try:
+            usage = shutil.disk_usage(disk_target)
+            free_gb = round(usage.free / (1024**3), 2)
+            total_gb = round(usage.total / (1024**3), 2)
+        except OSError:
+            pass
+
+        cache_bytes = 0
+        cache_files = 0
+        u_out = self.user_output_dir(current_user)
+        if u_out.is_dir():
+            for cache_name in (".thumbs", ".waveforms", ".tmp"):
+                cdir = u_out / cache_name
+                if cdir.is_dir():
+                    for fp in cdir.rglob("*"):
+                        if fp.is_file():
+                            try:
+                                cache_bytes += fp.stat().st_size
+                                cache_files += 1
+                            except OSError:
+                                pass
+            for fp in u_out.glob("*.tmp"):
+                if fp.is_file():
+                    try:
+                        cache_bytes += fp.stat().st_size
+                        cache_files += 1
+                    except OSError:
+                        pass
+
+        return {
+            "ffmpeg_available": bool(media_status.get("ffmpeg_available")),
+            "ffprobe_available": bool(media_status.get("ffprobe_available")),
+            "probe_backend": media_status.get("probe_backend"),
+            "gpu_encoder": gpu_info,
+            "whisper_model": self.settings.whisper_model,
+            "faster_whisper_installed": faster_whisper_installed,
+            "claude_cli": cli_status,
+            "claude_api_configured": self.claude_client.is_configured(),
+            "local_mode": bool(
+                self.settings.local_mode and self.settings.api_host in ("127.0.0.1", "localhost")
+            ),
+            "protect_web_source": bool(self.settings.protect_web_source),
+            "disk": {"free_gb": free_gb, "total_gb": total_gb},
+            "cache": {
+                "bytes": cache_bytes,
+                "mb": round(cache_bytes / (1024 * 1024), 2),
+                "files": cache_files,
+            },
+        }
+
+    def cleanup_user_cache(self, current_user: UserModel) -> dict[str, Any]:
+        """Safely delete ONLY thumbnail, waveform, and .tmp cache artifacts for `current_user`."""
+        u_out = self.user_output_dir(current_user)
+        removed_files = 0
+        freed_bytes = 0
+        if u_out.is_dir():
+            for cache_name in (".thumbs", ".waveforms", ".tmp"):
+                cdir = u_out / cache_name
+                if cdir.is_dir():
+                    for fp in list(cdir.rglob("*")):
+                        if fp.is_file():
+                            try:
+                                freed_bytes += fp.stat().st_size
+                                fp.unlink(missing_ok=True)
+                                removed_files += 1
+                            except OSError:
+                                pass
+                    shutil.rmtree(cdir, ignore_errors=True)
+            for fp in list(u_out.glob("*.tmp")):
+                if fp.is_file():
+                    try:
+                        freed_bytes += fp.stat().st_size
+                        fp.unlink(missing_ok=True)
+                        removed_files += 1
+                    except OSError:
+                        pass
+        return {
+            "status": "cleaned",
+            "removed_files": removed_files,
+            "freed_bytes": freed_bytes,
+            "freed_mb": round(freed_bytes / (1024 * 1024), 2),
+        }
+
+    def open_local_folder(self, path_str: str, current_user: UserModel) -> dict[str, Any]:
+        """Open a user-accessible folder in OS file explorer when running on localhost."""
+        if self.settings.api_host not in ("127.0.0.1", "localhost"):
+            raise ServiceError(403, "Chức năng mở thư mục chỉ hoạt động ở chế độ Local (localhost).")
+        cleaned = (path_str or "").strip()
+        if cleaned:
+            target = Path(cleaned).expanduser()
+            if not target.is_absolute():
+                try:
+                    resolved_file = self.resolve_video_path(cleaned, current_user)
+                    target = resolved_file.parent
+                except ServiceError:
+                    target = self.user_output_dir(current_user)
+            else:
+                target = target.resolve()
+                if target.is_file():
+                    target = target.parent
+                if not self._is_path_allowed_for_user(target, current_user):
+                    # Also allow user's own dir itself
+                    u_in = self.user_input_dir(current_user).resolve()
+                    u_out = self.user_output_dir(current_user).resolve()
+                    if target not in (u_in, u_out) and not (
+                        target.is_relative_to(u_in) or target.is_relative_to(u_out)
+                    ):
+                        raise ServiceError(403, "Bạn không có quyền mở thư mục ngoài workspace cá nhân.")
+        else:
+            target = self.user_output_dir(current_user).resolve()
+
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(target))  # type: ignore[attr-defined]
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(target)])
+            else:
+                subprocess.Popen(["xdg-open", str(target)])
+        except Exception as exc:
+            raise ServiceError(500, f"Không thể mở thư mục '{target}': {exc}") from exc
+        return {"status": "opened", "folder": str(target)}

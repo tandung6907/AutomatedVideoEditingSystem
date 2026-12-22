@@ -366,6 +366,9 @@ def test_timeline_api_full_suite_permissions_projects_uploads_and_ui(tmp_path: P
             "btn-extract-cover",
             "timeline-track-overlays",
             "timeline-waveform-canvas",
+            "timeline-labels-text",
+            "timeline-labels-overlay",
+            "timeline-labels-audio",
             "manual-output-format",
             "manual-split-screen",
             "manual-resolution",
@@ -383,6 +386,16 @@ def test_timeline_api_full_suite_permissions_projects_uploads_and_ui(tmp_path: P
             "/api/studio/audio/upload",
         ):
             assert api_path in js, f"Missing JS binding {api_path}"
+        for js_symbol in (
+            "getVideoClipsDuration",
+            "computeClipSourceTime",
+            "ensureTimelinePreviewMode",
+            "btn-edit-out",
+            "findAvailableTrackIndex",
+            "normalizeLaneIndices",
+            "moveItemToSeparateLane",
+        ):
+            assert js_symbol in js, f"Missing JS helper {js_symbol}"
 
         reg_a = client.post(
             "/api/auth/register",
@@ -531,3 +544,286 @@ def test_timeline_api_full_suite_permissions_projects_uploads_and_ui(tmp_path: P
         assert any(v["filename"] == body["filename"] for v in hist["videos"])
     finally:
         app.state.db.dispose()
+
+
+def test_timeline_editor_cut_end_and_cut_middle_with_long_audio_and_overlays(tmp_path: Path) -> None:
+    src = tmp_path / "source_4s.mp4"
+    detached = tmp_path / "detached_4s.wav"
+    _make_clip(src, duration_sec=4.0, color="navy", with_audio=True)
+    _make_bgm(detached, duration_sec=4.0)
+
+    editor = TimelineEditor()
+    qe = QuickVideoEditor()
+
+    # End-cut with detached audio, SFX starting past the cut, blur & text overlays extending past the cut
+    for preview_flag in (True, False):
+        out_end = tmp_path / f"cut_end_{'prev' if preview_flag else 'full'}.mp4"
+        req_end = TimelineRenderRequest(
+            clips=[TimelineClip(id="c1", source_path=str(src), start_sec=0.0, end_sec=2.2, muted=True)],
+            overlays=[
+                TimelineOverlayItem(
+                    id="ov1",
+                    kind="blur",
+                    start_sec=0.0,
+                    end_sec=3.5,
+                    x_pct=50.0,
+                    y_pct=50.0,
+                    width_pct=30.0,
+                    height_pct=20.0,
+                )
+            ],
+            text_overlays=[
+                TimelineTextOverlay(
+                    id="t_past",
+                    text="Past the cut",
+                    start_sec=3.0,
+                    end_sec=3.8,
+                )
+            ],
+            audio_tracks=[
+                TimelineAudioTrack(
+                    id="a_long",
+                    source_path=str(detached),
+                    start_sec=0.0,
+                    duration_sec=4.0,
+                    volume=0.8,
+                    loop=False,
+                ),
+                TimelineAudioTrack(
+                    id="a_past",
+                    source_path=str(detached),
+                    start_sec=3.0,
+                    duration_sec=0.8,
+                    volume=0.6,
+                    loop=False,
+                ),
+            ],
+            target_aspect_ratio="16:9",
+            fps=24,
+            preview=preview_flag,
+        )
+        res_end = editor.render_timeline(
+            req_end,
+            resolved_clip_paths={"c1": src},
+            resolved_audio_paths={"a_long": detached, "a_past": detached},
+            output_path=out_end,
+        )
+        assert out_end.is_file()
+        assert 2.05 <= res_end["duration_sec"] <= 2.45
+        probed_end = qe.info(out_end)
+        assert 2.05 <= probed_end["duration_sec"] <= 2.45
+        assert probed_end["has_audio"] is True
+
+    # Mid-cut without transition: [0.0..1.2] + [2.6..4.0] => ~2.6s
+    out_mid = tmp_path / "cut_mid.mp4"
+    req_mid = TimelineRenderRequest(
+        clips=[
+            TimelineClip(id="c1", source_path=str(src), start_sec=0.0, end_sec=1.2),
+            TimelineClip(id="c2", source_path=str(src), start_sec=2.6, end_sec=4.0),
+        ],
+        target_aspect_ratio="16:9",
+        fps=24,
+        preview=True,
+    )
+    res_mid = editor.render_timeline(
+        req_mid,
+        resolved_clip_paths={"c1": src, "c2": src},
+        resolved_audio_paths={},
+        output_path=out_mid,
+    )
+    assert out_mid.is_file()
+    assert 2.4 <= res_mid["duration_sec"] <= 2.85
+    probed_mid = qe.info(out_mid)
+    assert 2.4 <= probed_mid["duration_sec"] <= 2.85
+    assert probed_mid["has_audio"] is True
+
+    # Mid-cut with 0.3s fade transition: ~2.3s
+    out_mid_fade = tmp_path / "cut_mid_fade.mp4"
+    req_mid_fade = TimelineRenderRequest(
+        clips=[
+            TimelineClip(id="c1", source_path=str(src), start_sec=0.0, end_sec=1.2),
+            TimelineClip(
+                id="c2",
+                source_path=str(src),
+                start_sec=2.6,
+                end_sec=4.0,
+                transition_in="fade",
+                transition_duration_sec=0.3,
+            ),
+        ],
+        target_aspect_ratio="16:9",
+        fps=24,
+        preview=True,
+    )
+    res_mid_fade = editor.render_timeline(
+        req_mid_fade,
+        resolved_clip_paths={"c1": src, "c2": src},
+        resolved_audio_paths={},
+        output_path=out_mid_fade,
+    )
+    assert out_mid_fade.is_file()
+    assert 2.1 <= res_mid_fade["duration_sec"] <= 2.55
+    probed_mid_fade = qe.info(out_mid_fade)
+    assert 2.1 <= probed_mid_fade["duration_sec"] <= 2.55
+    assert probed_mid_fade["has_audio"] is True
+
+
+def test_local_mode_auth_and_source_protection_headers(tmp_path: Path, monkeypatch) -> None:
+    app = _build_isolated_app(tmp_path, monkeypatch)
+    try:
+        client = TestClient(app)
+
+        # Default: local_mode is False -> /api/auth/local-login rejected with 403
+        resp_root = client.get("/")
+        assert resp_root.status_code == 200
+        assert resp_root.headers.get("X-Robots-Tag") == "noindex, nofollow"
+        assert "source-guard.js" in resp_root.text
+        assert "btn-open-system-modal" in resp_root.text
+        assert "btn-toggle-safezone" in resp_root.text
+        assert "subtitle-editor-list" in resp_root.text
+        assert "btn-ai-suggest-timeline" in resp_root.text
+        assert "manual-render-progress" in resp_root.text
+        assert '"local_mode": false' in resp_root.text
+        assert '"protect_web_source": true' in resp_root.text
+
+        # Static sensitive files blocked (404), real JS allowed (200)
+        assert client.get("/static/app.js.map").status_code == 404
+        assert client.get("/static/secret.env").status_code == 404
+        assert client.get("/static/main.py").status_code == 404
+        assert client.get("/static/dump.sql").status_code == 404
+        assert client.get("/static/.hidden").status_code == 404
+        assert client.get("/static/app.js").status_code == 200
+        assert client.get("/static/source-guard.js").status_code == 200
+
+        assert client.post("/api/auth/local-login").status_code == 403
+
+        # Enable local_mode on localhost -> auto-login returns admin JWT
+        app.state.ctx.settings.local_mode = True
+        app.state.ctx.settings.api_host = "127.0.0.1"
+        local_html = client.get("/").text
+        assert '"local_mode": true' in local_html
+        ll = client.post("/api/auth/local-login")
+        assert ll.status_code == 200
+        ll_data = ll.json()
+        assert ll_data["access_token"]
+        assert ll_data["user"]["role"] == "admin"
+
+        # Non-localhost host disables local_mode even if flag is True
+        app.state.ctx.settings.api_host = "0.0.0.0"
+        assert client.post("/api/auth/local-login").status_code == 403
+    finally:
+        app.state.db.engine.dispose()
+
+
+def test_timeline_async_render_ducking_cancel_diagnostics_and_ai_suggest(tmp_path: Path, monkeypatch) -> None:
+    import threading
+    import time
+
+    from core.timeline_editor import TimelineRenderCancelledError
+
+    app = _build_isolated_app(tmp_path, monkeypatch)
+    try:
+        client = TestClient(app)
+        admin_login = client.post("/api/auth/login", json={"identifier": "admin", "password": "Admin@123"})
+        assert admin_login.status_code == 200
+        token = admin_login.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        src = tmp_path / "duck_src.mp4"
+        _make_clip(src, duration_sec=2.4, color="teal", with_audio=True)
+        with src.open("rb") as fh:
+            up = client.post("/api/videos/upload", files={"file": ("duck_src.mp4", fh, "video/mp4")}, headers=headers)
+        assert up.status_code == 201
+        src_rel = up.json()["relative_path"]
+
+        # 1. Async render with Audio Ducking enabled
+        req_body = {
+            "clips": [{"id": "c1", "source_path": src_rel, "start_sec": 0.0, "end_sec": 2.0}],
+            "audio_tracks": [
+                {
+                    "id": "a1",
+                    "source_path": "assets/bgm/test_loop.wav",
+                    "start_sec": 0.0,
+                    "volume": 0.35,
+                    "ducking": True,
+                }
+            ],
+            "target_aspect_ratio": "16:9",
+            "preview": True,
+            "fps": 20,
+        }
+        q_resp = client.post("/api/studio/timeline/render-async", json=req_body, headers=headers)
+        assert q_resp.status_code == 202
+        render_id = q_resp.json()["render_id"]
+
+        final_job = None
+        for _ in range(120):
+            poll = client.get(f"/api/studio/timeline/render-jobs/{render_id}", headers=headers)
+            assert poll.status_code == 200
+            final_job = poll.json()
+            if final_job["status"] in ("completed", "failed", "cancelled"):
+                break
+            time.sleep(0.15)
+        assert final_job is not None and final_job["status"] == "completed", f"Async render failed: {final_job}"
+        assert final_job["progress_pct"] == 100.0
+        assert final_job["result"]["output_format"] == "mp4"
+
+        # 2. SSE events endpoint reachable with ?token=...
+        sse_resp = client.get(f"/api/studio/timeline/render-jobs/{render_id}/events?token={token}")
+        assert sse_resp.status_code == 200
+        assert "text/event-stream" in sse_resp.headers.get("content-type", "")
+        assert '"status": "completed"' in sse_resp.text
+
+        # 3. Direct cancellation unit test via cancel_event
+        cancel_ev = threading.Event()
+        cancel_ev.set()
+        editor = TimelineEditor()
+        try:
+            editor.render_timeline(
+                TimelineRenderRequest(
+                    clips=[TimelineClip(id="c1", source_path=str(src), start_sec=0.0, end_sec=1.5)],
+                    preview=True,
+                ),
+                resolved_clip_paths={"c1": src},
+                resolved_audio_paths={},
+                output_path=tmp_path / "should_cancel.mp4",
+                cancel_event=cancel_ev,
+            )
+            raise AssertionError("Expected TimelineRenderCancelledError")
+        except TimelineRenderCancelledError:
+            pass
+
+        # 4. System diagnostics & safe cache cleanup
+        u_out = app.state.ctx.settings.output_dir / f"user_{admin_login.json()['user']['id']}"
+        thumbs_dir = u_out / ".thumbs"
+        thumbs_dir.mkdir(parents=True, exist_ok=True)
+        (thumbs_dir / "dummy.jpg").write_bytes(b"12345")
+        diag = client.get("/api/system/diagnostics", headers=headers)
+        assert diag.status_code == 200
+        djson = diag.json()
+        assert djson["cache"]["files"] >= 1
+        assert "disk" in djson and "ffmpeg_available" in djson
+
+        # Record count of rendered mp4 files before cleanup
+        mp4_before = [p.name for p in u_out.glob("*.mp4")]
+        clean = client.post("/api/system/cache/cleanup", headers=headers)
+        assert clean.status_code == 200
+        assert clean.json()["removed_files"] >= 1
+        mp4_after = [p.name for p in u_out.glob("*.mp4")]
+        assert mp4_before == mp4_after
+
+        # 5. AI timeline suggestions endpoint
+        sug = client.post(
+            "/api/studio/timeline/ai-suggest",
+            json={
+                "clips": [{"id": "c1", "source_path": src_rel, "start_sec": 0.0, "end_sec": 2.0}],
+                "prompt": "Đổi sang TikTok 9:16, tone cinematic, tốc độ 1.2x, thêm nhạc nền và phụ đề",
+                "target_aspect_ratio": "16:9",
+            },
+            headers=headers,
+        )
+        assert sug.status_code == 200
+        actions = {item["action"] for item in sug.json()["suggestions"]}
+        assert {"set_ratio", "set_filter", "set_speed", "add_bgm", "auto_captions"}.issubset(actions)
+    finally:
+        app.state.db.engine.dispose()

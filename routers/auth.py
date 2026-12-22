@@ -5,10 +5,11 @@ from __future__ import annotations
 import html
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy import select
 
-from core.auth import user_to_public_dict
+from core.auth import create_access_token, user_to_public_dict
 from models import UserModel
 from routers.deps import AppContext, get_ctx, get_current_user
 from schemas.auth import (
@@ -113,6 +114,51 @@ def login_user(
         ctx.settings.auth_rate_limit_per_minute,
     )
     return ctx.auth_service.login_user(payload)
+
+
+@router.post("/api/auth/local-login", response_model=AuthTokenResponse)
+def local_login(
+    request: Request,
+    ctx: AppContext = Depends(get_ctx),
+) -> AuthTokenResponse:
+    if not (
+        ctx.settings.local_mode
+        and ctx.settings.api_host in ("127.0.0.1", "localhost")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="LOCAL_MODE chưa được bật hoặc server không chạy trên localhost.",
+        )
+    client_host = request.client.host if request.client else ""
+    if client_host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        raise HTTPException(
+            status_code=403,
+            detail="Chỉ cho phép tự đăng nhập local từ loopback (127.0.0.1/localhost).",
+        )
+    with ctx.db.session_scope() as session:
+        user = session.scalar(
+            select(UserModel)
+            .where(UserModel.username == ctx.settings.default_admin_username, UserModel.is_active.is_(True))
+            .limit(1)
+        )
+        if user is None:
+            user = session.scalar(
+                select(UserModel)
+                .where(UserModel.role == "admin", UserModel.is_active.is_(True))
+                .order_by(UserModel.id.asc())
+                .limit(1)
+            )
+        if user is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản admin đang hoạt động.")
+        token, expires_in = create_access_token(user, ctx.settings)
+        return AuthTokenResponse(
+            access_token=token,
+            token_type="bearer",
+            expires_in=expires_in,
+            email_verification_required=False,
+            message="Đã tự động đăng nhập chế độ Local Mode.",
+            user=UserPublic(**user_to_public_dict(user)),
+        )
 
 
 @router.get("/api/auth/me", response_model=UserPublic)
